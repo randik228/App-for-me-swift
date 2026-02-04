@@ -1,24 +1,45 @@
-//
-//  ContentView.swift
-//  App for me
-//
-//  Created by Alex on 02.12.2025.
-//
-
 import SwiftUI
 
 struct ContentView: View {
-    var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
-        }
-        .padding()
-    }
-}
 
-#Preview {
-    ContentView()
+    @EnvironmentObject var eventsViewModel: EventsViewModel
+
+    var body: some View {
+        TabView {
+            DashboardView()
+                .tabItem {
+                    Image(systemName: "heart.circle.fill")
+                    Text("Сводка")
+                }
+
+            EventsScreen()
+                .tabItem {
+                    Image(systemName: "list.bullet.rectangle")
+                    Text("События")
+                }
+
+            ContentEditorScreen()
+                .tabItem {
+                    Image(systemName: "square.and.pencil")
+                    Text("Контент")
+                }
+            
+            CommandsScreen()
+                .tabItem {
+                    Image(systemName: "bolt.heart.fill")
+                    Text("Команды")
+                }
+            
+            SettingsScreen()
+                .tabItem {
+                    Image(systemName: "gearshape.fill")
+                    Text("Настройки")
+                }
+        }
+        .task {
+            if eventsViewModel.events.isEmpty {
+                await eventsViewModel.loadEvents()
+            }
+        }
+    }
 }

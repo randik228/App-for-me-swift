@@ -1,4 +1,12 @@
+//
+//  CommandsViewModel.swift
+//  App for me
+//
+//  Created by Alex on 06.12.2025.
+//
+
 import SwiftUI
+import Combine
 
 // MARK: - ViewModel для отправки команд
 
@@ -19,14 +27,24 @@ final class CommandsViewModel: ObservableObject {
         )
     }
 
-    func sendManualHearts(to deviceId: String, hearts: Int) async {
+    func sendAdjustHearts(to deviceId: String, delta: Int) async {
+        // 0 – нет смысла отправлять команду
+        guard delta != 0 else { return }
+
+        let description: String
+        if delta > 0 {
+            description = "Подарено \(delta) ❤️ (команда в БД)"
+        } else {
+            description = "Отнято \(abs(delta)) ❤️ (команда в БД)"
+        }
+
         await sendCommand(
-            type: "grant_hearts",
+            type: "adjust_hearts",          // новый тип команды
             to: deviceId,
             payload: [
-                "hearts": "\(hearts)"
+                "delta": "\(delta)"        // может быть и +, и -
             ],
-            humanDescription: "Подарено \(hearts) ❤️ (команда в БД)"
+            humanDescription: description
         )
     }
 
@@ -77,7 +95,7 @@ struct CommandsScreen: View {
 
     @State private var selectedDeviceId: String? = nil
     @State private var customReminderText: String = ""
-    @State private var manualHearts: Int = 1
+    @State private var heartsDelta: Int = 1
 
     private var availableDeviceIds: [String] {
         let ids = eventsViewModel.events.map { $0.deviceId }
@@ -85,14 +103,9 @@ struct CommandsScreen: View {
     }
 
     private func deviceName(for id: String) -> String {
-        // Если в EventsViewModel уже есть метод deviceName(for:), можно использовать его
-        if let fn = (eventsViewModel as AnyObject)
-            .perform(NSSelectorFromString("deviceNameFor:"), with: id) {
-            // не используем рефлексию, оставим простой вариант
+        if let friendly = eventsViewModel.deviceNames[id] {
+            return friendly
         }
-        // Если у тебя уже есть своя функция deviceName(for:) — смело замени эту реализацию
-
-        // пока что просто показываем сам id
         return id
     }
 
@@ -147,20 +160,26 @@ struct CommandsScreen: View {
 
                             // Карточка: подарить сердечки
                             CommandCard(
-                                title: "Подарить сердечки",
-                                subtitle: "Записать в БД команду на +N ❤️"
+                                title: "Изменить баланс сердечек",
+                                subtitle: "Команда на +N или −N ❤️ (потом Android обработает)"
                             ) {
-                                if let dev = selectedDeviceId ?? availableDeviceIds.first {
+                                if let dev = selectedDeviceId ?? availableDeviceIds.first,
+                                   heartsDelta != 0 {
                                     Task {
-                                        await viewModel.sendManualHearts(to: dev, hearts: manualHearts)
+                                        await viewModel.sendAdjustHearts(to: dev, delta: heartsDelta)
                                     }
                                 }
                             } extraContent: {
-                                Stepper(
-                                    "Количество: \(manualHearts) ❤️",
-                                    value: $manualHearts,
-                                    in: 1...20
-                                )
+                                Stepper(value: $heartsDelta, in: -20...20) {
+                                    if heartsDelta > 0 {
+                                        Text("Подарить +\(heartsDelta) ❤️")
+                                    } else if heartsDelta < 0 {
+                                        Text("Отнять \(abs(heartsDelta)) ❤️")
+                                    } else {
+                                        Text("Изменение: 0 (команда не отправится)")
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
                             }
 
                             // Карточка: кастомное напоминание

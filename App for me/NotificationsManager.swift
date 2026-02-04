@@ -1,3 +1,11 @@
+//
+//  NotificationsManager.swift
+//  App for me
+//
+//  Created by Alex on 17.12.2025.
+//
+
+
 import Foundation
 import UserNotifications
 
@@ -23,37 +31,54 @@ struct NotificationsManager {
     /// Вызываем каждый раз, когда у нас есть актуальный список events
     /// events – то, что ты уже получаешь из Supabase
     func handleNewEvents(_ events: [Event], trackedDeviceId: String?) {
+        // 1. Должно быть выбрано отслеживаемое устройство
         guard let trackedId = trackedDeviceId, !trackedId.isEmpty else {
+            print("NotificationsManager: trackedDeviceId is nil/empty")
             return
         }
 
-        // Только события для выбранного устройства
+        // 2. Берём только события этого устройства
         let deviceEvents = events.filter { $0.deviceId == trackedId }
-        guard !deviceEvents.isEmpty else { return }
+        guard !deviceEvents.isEmpty else {
+            print("NotificationsManager: no events for device \(trackedId)")
+            return
+        }
 
         let lastSeenKey = lastSeenKeyPrefix + trackedId
+        let lastSeenCreatedAt = userDefaults.string(forKey: lastSeenKey)
 
-        // id у тебя String – пробуем в Int
-        let lastSeenId = userDefaults.integer(forKey: lastSeenKey)
+        // 3. Сортируем по дате (от старых к новым)
+        let sorted = deviceEvents.sorted { $0.createdAt < $1.createdAt }
 
-        let newEvents = deviceEvents.filter { event in
-            (Int(event.id) ?? 0) > lastSeenId
+        // 4. Фильтруем только события "после" последнего увиденного
+        let newEvents: [Event]
+        if let lastSeenCreatedAt = lastSeenCreatedAt {
+            newEvents = sorted.filter { $0.createdAt > lastSeenCreatedAt }
+        } else {
+            // если ещё ни одно событие не видели — берём только самое последнее,
+            // чтобы не заспамить 19 пушами сразу
+            if let last = sorted.last {
+                newEvents = [last]
+            } else {
+                newEvents = []
+            }
         }
 
-        guard !newEvents.isEmpty else { return }
-
-        // отправляем нотификации по новым событиям, по порядку
-        let sortedNew = newEvents.sorted {
-            (Int($0.id) ?? 0) < (Int($1.id) ?? 0)
+        guard !newEvents.isEmpty else {
+            print("NotificationsManager: no new events after \(lastSeenCreatedAt ?? "nil")")
+            return
         }
 
-        for event in sortedNew {
+        // 5. Шлём уведомления (можно только последнее, можно все — я оставляю все)
+        for event in newEvents {
+            print("NotificationsManager: sending notification for event \(event.id) (\(event.eventType))")
             sendNotification(for: event)
         }
 
-        // обновляем "последний виденный id"
-        if let maxId = sortedNew.compactMap({ Int($0.id) }).max() {
-            userDefaults.set(maxId, forKey: lastSeenKey)
+        // 6. Обновляем "последний виденный" createdAt
+        if let latest = sorted.last {
+            userDefaults.set(latest.createdAt, forKey: lastSeenKey)
+            print("NotificationsManager: updated lastSeenCreatedAt = \(latest.createdAt)")
         }
     }
 
