@@ -12,12 +12,6 @@ struct ContentView: View {
                     Text("Сводка")
                 }
 
-            EventsScreen()
-                .tabItem {
-                    Image(systemName: "list.bullet.rectangle")
-                    Text("События")
-                }
-
             ContentEditorScreen()
                 .tabItem {
                     Image(systemName: "square.and.pencil")

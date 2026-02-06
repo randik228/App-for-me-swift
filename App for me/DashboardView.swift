@@ -39,8 +39,17 @@ struct DashboardView: View {
                     // 🎁 Недавние важные моменты
                     if viewModel.lastDailyClaim != nil || viewModel.lastPurchase != nil {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Недавние важные моменты")
-                                .font(.headline)
+                            HStack {
+                                Text("Последние события")
+                                    .font(.headline)
+                                Spacer()
+                                NavigationLink {
+                                    EventsScreen()
+                                } label: {
+                                    Text("см. все")
+                                        .font(.subheadline)
+                                }
+                            }
 
                             if let lastClaim = viewModel.lastDailyClaim {
                                 EventMiniCard(
