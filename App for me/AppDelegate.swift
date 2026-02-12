@@ -1,6 +1,7 @@
 import UIKit
 import BackgroundTasks
 import UserNotifications
+import Supabase
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
@@ -25,6 +26,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
         // на всякий случай сразу планируем первую задачу
         scheduleAppRefresh()
+
+        // Анонимная авторизация в Supabase SDK
+        Task {
+            do {
+                try await SupabaseClient.shared.client.auth.signInAnonymously()
+                print("🟢 Supabase anonymous sign-in OK")
+            } catch {
+                print("❌ Supabase anonymous sign-in failed:", error)
+            }
+        }
 
         return true
     }
@@ -81,3 +92,4 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         completionHandler([.banner, .sound, .list])
     }
 }
+

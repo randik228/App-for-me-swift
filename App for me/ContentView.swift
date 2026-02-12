@@ -17,6 +17,13 @@ struct ContentView: View {
                     Image(systemName: "square.and.pencil")
                     Text("Контент")
                 }
+
+            // Новая вкладка: Достижения
+            AchievementsScreen()
+                .tabItem {
+                    Image(systemName: "rosette")
+                    Text("Достижения")
+                }
             
             CommandsScreen()
                 .tabItem {

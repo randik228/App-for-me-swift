@@ -6,10 +6,15 @@
 //
 
 import Foundation
+import Supabase
 
 // ❗ СЮДА ВСТАВЬ СВОИ URL И КЛЮЧ ИЗ SUPABASE
 private let SUPABASE_URL = URL(string: "https://koyqeszgpnczmluqbueo.supabase.co")!
 private let SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtveXFlc3pncG5jem1sdXFidWVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ2NTU0NTEsImV4cCI6MjA4MDIzMTQ1MX0.J8TCpcbbvET9xifPEHaLlE-fazQiK5XQokXS_niPb7c"  // anon public key
+
+// Storage (bucket для достижений)
+// Имя должно совпадать с тем, что в Supabase Storage. По присланному URL — "achievement_photo".
+private let ACHIEVEMENT_BUCKET = "achievement_photo"
 
 // Настройка JSON-декодера
 private let supabaseJSONDecoder: JSONDecoder = {
@@ -368,6 +373,12 @@ final class SupabaseClient {
     static let shared = SupabaseClient()
     private init() {}
 
+    // Экземпляр официального Supabase Swift SDK (для auth и др. SDK-функций)
+    let client = Supabase.SupabaseClient(
+        supabaseURL: SUPABASE_URL,
+        supabaseKey: SUPABASE_ANON_KEY
+    )
+
     // MARK: - События
 
     func fetchEvents(limit: Int = 50) async throws -> [Event] {
@@ -452,17 +463,21 @@ final class SupabaseClient {
         let delta = task.rewardHearts
         guard delta > 0 else { return }
 
-        // Пытаемся получить последний известный баланс из последних событий
+        // Получаем текущий баланс, вычисляя его из всех событий текущего устройства
         var newBalanceField: String? = nil
         do {
-            let recent = try await fetchEvents(limit: 1)
-            if let last = recent.first?.lastKnownBalance {
-                let newBalance = last + delta
+            let allEvents = try await fetchEvents(limit: 100)
+            // Фильтруем события для данного устройства
+            let deviceEvents = allEvents.filter { $0.deviceId == deviceId }
+            // Ищем последнее событие с известным балансом
+            if let lastWithBalance = deviceEvents.first(where: { $0.lastKnownBalance != nil }) {
+                let currentBalance = lastWithBalance.lastKnownBalance ?? 0
+                let newBalance = currentBalance + delta
                 newBalanceField = String(newBalance)
             }
         } catch {
             // Если не удалось — просто не кладём new_balance (не критично для вставки)
-            print("awardTaskReward: failed to fetch last events for balance, error:", error)
+            print("awardTaskReward: failed to fetch and calculate balance, error:", error)
         }
 
         var payload: [String: String] = [
@@ -986,8 +1001,7 @@ final class SupabaseClient {
             throw NSError(
                 domain: "SupabaseSendCommand",
                 code: http.statusCode,
-                userInfo: [NSLocalizedDescriptionKey: "Не удалось отправить команду: \(bodyStr)"]
-            )
+                userInfo: [NSLocalizedDescriptionKey: "Не удалось отправить команду: \(bodyStr)"])
         }
 
         // Доп. проверка: если вернулся пустой массив — значит вставленных строк 0 (обычно RLS/политики/гранты).
@@ -1250,6 +1264,435 @@ final class SupabaseClient {
             )
         }
     }
+
+    // MARK: - Achievements (achievements, achievement_photos)
+
+    func fetchAchievements(for deviceId: String) async throws -> [AchievementDTO] {
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/achievements"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "*"),
+            URLQueryItem(name: "device_id", value: "eq.\(deviceId)"),
+            URLQueryItem(name: "order", value: "unlock_days.asc")
+        ]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "GET"
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 20
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw NSError(
+                domain: "SupabaseAchievementsFetch",
+                code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                userInfo: [NSLocalizedDescriptionKey: "Ошибка загрузки достижений: \(body)"]
+            )
+        }
+
+        // Ручной парсинг, чтобы корректно распарсить timestamptz
+        let json = try JSONSerialization.jsonObject(with: data, options: [])
+        guard let arr = json as? [[String: Any]] else { return [] }
+
+        var result: [AchievementDTO] = []
+        result.reserveCapacity(arr.count)
+
+        for obj in arr {
+            guard let id = obj["id"] as? String,
+                  let deviceId = obj["device_id"] as? String,
+                  let title = (obj["title"] as? String) ?? "" as String? else { continue }
+
+            let description = obj["description"] as? String
+            let enabled = (obj["enabled"] as? Bool) ?? true
+
+            var unlockDays = 0
+            if let v = obj["unlock_days"] as? Int { unlockDays = v }
+            else if let s = obj["unlock_days"] as? String, let v = Int(s) { unlockDays = v }
+
+            let photoPaths = obj["photo_paths"] as? [String] ?? []
+
+            let createdAtRaw = obj["created_at"] as? String ?? ""
+            let updatedAtRaw = obj["updated_at"] as? String ?? ""
+            let createdAt = parseSupabaseTimestamp(createdAtRaw) ?? Date()
+            let updatedAt = parseSupabaseTimestamp(updatedAtRaw) ?? Date()
+
+            let dto = AchievementDTO(
+                id: id,
+                deviceId: deviceId,
+                title: title,
+                description: description,
+                enabled: enabled,
+                unlockDays: unlockDays,
+                photoPaths: photoPaths,
+                createdAt: createdAt,
+                updatedAt: updatedAt
+            )
+            result.append(dto)
+        }
+
+        return result
+    }
+
+    func saveAchievement(_ achievement: AchievementDTO) async throws {
+        // photo_paths как JSON-массив строк
+        let photosArrayJson = "[\(achievement.photoPaths.map { "\"\(jsonEscape($0))\"" }.joined(separator: ","))]"
+        let now = iso8601String(Date())
+
+        let bodyJson = """
+        [
+          {
+            "id": "\(jsonEscape(achievement.id))",
+            "device_id": "\(jsonEscape(achievement.deviceId))",
+            "title": "\(jsonEscape(achievement.title))",
+            "description": \(achievement.description != nil ? "\"\(jsonEscape(achievement.description!))\"" : "null"),
+            "enabled": \(achievement.enabled ? "true" : "false"),
+            "unlock_days": \(achievement.unlockDays),
+            "photo_paths": \(photosArrayJson),
+            "updated_at": "\(now)",
+            "created_at": "\(iso8601String(achievement.createdAt))"
+          }
+        ]
+        """
+
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/achievements"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "on_conflict", value: "id")
+        ]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+        request.httpBody = bodyJson.data(using: .utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.setValue("return=minimal, resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
+        request.timeoutInterval = 20
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw NSError(
+                domain: "SupabaseAchievementSave",
+                code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                userInfo: [NSLocalizedDescriptionKey: "Не удалось сохранить достижение: \(body)"]
+            )
+        }
+    }
+
+    func deleteAchievement(id: String) async throws {
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/achievements"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "id", value: "eq.\(id)")
+        ]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "DELETE"
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 15
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            throw NSError(
+                domain: "SupabaseAchievementDelete",
+                code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                userInfo: [NSLocalizedDescriptionKey: "Не удалось удалить достижение"]
+            )
+        }
+    }
+
+    func fetchAchievementPhotos(for deviceId: String) async throws -> [AchievementPhotoDTO] {
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/achievement_photos"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "*"),
+            URLQueryItem(name: "device_id", value: "eq.\(deviceId)"),
+            URLQueryItem(name: "order", value: "created_at.asc")
+        ]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "GET"
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 20
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw NSError(
+                domain: "SupabaseAchievementPhotosFetch",
+                code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                userInfo: [NSLocalizedDescriptionKey: "Ошибка загрузки фото достижений: \(body)"]
+            )
+        }
+
+        // Ручной парсинг, чтобы корректно распарсить timestamptz
+        let json = try JSONSerialization.jsonObject(with: data, options: [])
+        guard let arr = json as? [[String: Any]] else { return [] }
+
+        var result: [AchievementPhotoDTO] = []
+        result.reserveCapacity(arr.count)
+
+        for obj in arr {
+            guard let id = obj["id"] as? String,
+                  let deviceId = obj["device_id"] as? String,
+                  let path = obj["path"] as? String else { continue }
+
+            let title = obj["title"] as? String
+            let enabled = (obj["enabled"] as? Bool) ?? true
+            let createdAtRaw = obj["created_at"] as? String ?? ""
+            let createdAt = parseSupabaseTimestamp(createdAtRaw) ?? Date()
+
+            let dto = AchievementPhotoDTO(
+                id: id,
+                deviceId: deviceId,
+                path: path,
+                title: title,
+                enabled: enabled,
+                createdAt: createdAt
+            )
+            result.append(dto)
+        }
+
+        return result
+    }
+
+    func saveAchievementPhoto(_ photo: AchievementPhotoDTO) async throws {
+        let bodyJson = """
+        [
+          {
+            "id": "\(jsonEscape(photo.id))",
+            "device_id": "\(jsonEscape(photo.deviceId))",
+            "path": "\(jsonEscape(photo.path))",
+            "title": \(photo.title != nil ? "\"\(jsonEscape(photo.title!))\"" : "null"),
+            "enabled": \(photo.enabled ? "true" : "false"),
+            "created_at": "\(iso8601String(photo.createdAt))"
+          }
+        ]
+        """
+
+        var request = URLRequest(url: SUPABASE_URL.appendingPathComponent("rest/v1/achievement_photos"))
+        request.httpMethod = "POST"
+        request.httpBody = bodyJson.data(using: .utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.setValue("return=minimal, resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
+        request.timeoutInterval = 20
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw NSError(
+                domain: "SupabaseAchievementPhotoSave",
+                code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                userInfo: [NSLocalizedDescriptionKey: "Не удалось сохранить фото достижения: \(body)"]
+            )
+        }
+    }
+
+    func deleteAchievementPhoto(id: String) async throws {
+        // Сначала получаем информацию о фото чтобы узнать путь
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/achievement_photos"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "id", value: "eq.\(id)"),
+            URLQueryItem(name: "select", value: "path")
+        ]
+
+        var getRequest = URLRequest(url: components.url!)
+        getRequest.httpMethod = "GET"
+        getRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        getRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+
+        let (getData, getResponse) = try await URLSession.shared.data(for: getRequest)
+        if let getHttp = getResponse as? HTTPURLResponse,
+           (200..<300).contains(getHttp.statusCode) {
+            // Успешно получили ответ, продолжаем
+            // Пытаемся получить путь из ответа
+            if let photos = try? JSONSerialization.jsonObject(with: getData) as? [[String: Any]],
+               let firstPhoto = photos.first,
+               let photoPath = firstPhoto["path"] as? String {
+                // Удаляем файл из Storage
+                do {
+                    try await deleteAchievementImageFromStorage(path: photoPath)
+                } catch {
+                    print("⚠️ Ошибка удаления файла из Storage: \(error.localizedDescription)")
+                    // Продолжаем удаление записи из БД
+                }
+                
+                // Удаляем также миниатюру из Storage
+                let thumbnailPath = getThumbnailPath(photoPath)
+                do {
+                    try await deleteAchievementImageFromStorage(path: thumbnailPath)
+                } catch {
+                    print("⚠️ Ошибка удаления миниатюры из Storage: \(error.localizedDescription)")
+                    // Продолжаем удаление записи из БД
+                }
+            }
+        } else {
+            print("⚠️ Не удалось получить информацию о фото для удаления из Storage")
+            // Продолжаем удаление записи из БД без удаления файла
+            // (файл останется в Storage, но запись будет удалена)
+        }
+
+        // Теперь удаляем запись из БД
+        var delComponents = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/achievement_photos"),
+            resolvingAgainstBaseURL: false
+        )!
+        delComponents.queryItems = [
+            URLQueryItem(name: "id", value: "eq.\(id)")
+        ]
+
+        var request = URLRequest(url: delComponents.url!)
+        request.httpMethod = "DELETE"
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 15
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            throw NSError(
+                domain: "SupabaseAchievementPhotoDelete",
+                code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                userInfo: [NSLocalizedDescriptionKey: "Не удалось удалить фото достижения"]
+            )
+        }
+    }
+
+    private func deleteAchievementImageFromStorage(path: String) async throws {
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("storage/v1/object")
+                .appendingPathComponent(ACHIEVEMENT_BUCKET)
+                .appendingPathComponent(path),
+            resolvingAgainstBaseURL: false
+        )!
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "DELETE"
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        
+        if let session = try? await client.auth.session {
+            request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+        } else {
+            request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        }
+        
+        request.timeoutInterval = 30
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            throw NSError(
+                domain: "SupabaseStorageDelete",
+                code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                userInfo: [NSLocalizedDescriptionKey: "Не удалось удалить файл из Storage"]
+            )
+        }
+    }
+
+    // MARK: - Storage (achievement_photo)
+
+    /// Загружает изображение в Storage в путь "{deviceId}/{fileName}".
+    /// Возвращает относительный path (его же сохраняем в БД и используем для public URL).
+    func uploadAchievementImage(data: Data, fileName: String, deviceId: String) async throws -> String {
+        let relativePath = "\(deviceId)/\(fileName)"
+        // /storage/v1/object/<bucket>/<path>
+        // Используем upsert, чтобы можно было перезаписать при совпадении имени
+        let url = SUPABASE_URL
+            .appendingPathComponent("storage/v1/object")
+            .appendingPathComponent(ACHIEVEMENT_BUCKET)
+            .appendingPathComponent(relativePath)
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST" // POST создаёт объект; с заголовком x-upsert можно перезаписывать
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+
+        // IMPORTANT:
+        // For Storage policies that allow `authenticated` (including anonymous sign-ins),
+        // you must send the *user access token* in Authorization, not the anon key.
+        // Otherwise Supabase treats the request as `anon` and you get 403.
+        if let session = try? await client.auth.session {
+            request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+        } else {
+            // fallback: request will be treated as anon
+            request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        }
+
+        request.setValue(mimeType(forFileName: fileName), forHTTPHeaderField: "Content-Type")
+        request.setValue("true", forHTTPHeaderField: "x-upsert")
+        request.timeoutInterval = 60
+
+        // ВАЖНО: не устанавливаем request.httpBody, используем upload(for:from:)
+        let (respData, response) = try await URLSession.shared.upload(for: request, from: data)
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "SupabaseStorageUpload", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Unknown HTTP response"])
+        }
+
+        // 200/201/204 — ок
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(data: respData, encoding: .utf8) ?? ""
+            throw NSError(domain: "SupabaseStorageUpload",
+                          code: http.statusCode,
+                          userInfo: [NSLocalizedDescriptionKey: "Ошибка загрузки файла: \(body)"])
+        }
+
+        return relativePath
+    }
+    
+    private func getThumbnailPath(_ fullPath: String) -> String {
+        let components = fullPath.split(separator: "/", maxSplits: 1)
+        if components.count == 2 {
+            let deviceId = String(components[0])
+            let fileName = String(components[1])
+            return "\(deviceId)/thumb_\(fileName)"
+        }
+        return fullPath
+    }
+
+    /// Публичный URL для изображения в public bucket.
+    func publicURLForAchievementImage(path: String) -> URL? {
+        // Нормализуем path: уберём ведущие "/" и возможный префикс "public/<bucket>/"
+        var clean = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let unwantedPrefix = "public/\(ACHIEVEMENT_BUCKET)/"
+        if clean.hasPrefix(unwantedPrefix) {
+            clean.removeFirst(unwantedPrefix.count)
+        }
+
+        // https://<host>/storage/v1/object/public/<bucket>/<path>
+        let base = SUPABASE_URL
+            .appendingPathComponent("storage/v1/object/public")
+            .appendingPathComponent(ACHIEVEMENT_BUCKET)
+
+        // Корректно кодируем path-компоненты (вдруг в имени пробелы/юникод)
+        var url = base
+        for comp in clean.split(separator: "/") {
+            url.appendPathComponent(String(comp))
+        }
+        return url
+    }
 }
 
 private func jsonEscape(_ s: String) -> String {
@@ -1260,6 +1703,16 @@ private func iso8601String(_ date: Date) -> String {
     let f = ISO8601DateFormatter()
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     return f.string(from: date)
+}
+
+// Простая мапа Content-Type по расширению файла
+private func mimeType(forFileName name: String) -> String {
+    let lower = name.lowercased()
+    if lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") { return "image/jpeg" }
+    if lower.hasSuffix(".png") { return "image/png" }
+    if lower.hasSuffix(".heic") { return "image/heic" }
+    if lower.hasSuffix(".gif") { return "image/gif" }
+    return "application/octet-stream"
 }
 
 // MARK: - Time helpers
@@ -1304,3 +1757,4 @@ private func formatLocalDateTime(_ date: Date) -> String {
     df.dateFormat = "dd.MM.yyyy HH:mm"
     return df.string(from: date)
 }
+
