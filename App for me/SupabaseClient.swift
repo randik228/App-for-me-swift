@@ -367,7 +367,8 @@ extension Event {
     }
 }
 
-// MARK: - Клиент Supabase
+// MARK: - Пары (app_users, pairs, pair_members)
+
 
 final class SupabaseClient {
     static let shared = SupabaseClient()
@@ -1693,6 +1694,418 @@ final class SupabaseClient {
         }
         return url
     }
+    
+    // MARK: - Пары (УСТАРЕЛО - используй PairAPIv2!)
+    
+    // ⚠️ СТАРЫЙ КОД УДАЛЕН
+    // Используй PairAPIv2.swift для работы с парами!
+    // PairAPIv2 содержит методы:
+    // - ensureAppUser()
+    // - fetchPairByOwnerUserId()
+    // - createPair()
+    // - joinPairByCode()
+    // - fetchPairById()
+    
+    /*
+    /// Создать новую пару и приглашение (УСТАРЕЛО)
+    func createPairAndInviteCode(deviceId: String) async throws -> (pairId: String, memberId: String, inviteCode: String) {
+        print("🔗 createPairAndInviteCode: начало для deviceId=\(deviceId)")
+        
+        // 1. Получаем или создаём app_user
+        let userId = try await getOrCreateAppUser(deviceId: deviceId)
+        print("🔗 createPairAndInviteCode: userId=\(userId)")
+        
+        // 2. Создаём новую пару
+        let pairId = UUID().uuidString
+        let bodyJson = """
+        [
+          {
+            "id": "\(jsonEscape(pairId))",
+            "created_by_user_id": "\(jsonEscape(userId))",
+            "invite_code": null
+          }
+        ]
+        """
+        
+        var request = URLRequest(url: SUPABASE_URL.appendingPathComponent("rest/v1/pairs"))
+        request.httpMethod = "POST"
+        request.httpBody = bodyJson.data(using: .utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        request.timeoutInterval = 15
+        
+        let (pairData, pairResponse) = try await URLSession.shared.data(for: request)
+        guard let pairHttp = pairResponse as? HTTPURLResponse,
+              (200..<300).contains(pairHttp.statusCode) else {
+            let body = String(data: pairData, encoding: .utf8) ?? ""
+            throw NSError(domain: "SupabasePairCreate",
+                          code: (pairResponse as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Не удалось создать пару: \(body)"])
+        }
+        
+        print("🔗 createPairAndInviteCode: пара создана, pairId=\(pairId)")
+        
+        // 3. Получаем invite_code (который сгенерировался через trigger)
+        var getComponents = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/pairs"),
+            resolvingAgainstBaseURL: false
+        )!
+        getComponents.queryItems = [
+            URLQueryItem(name: "id", value: "eq.\(pairId)"),
+            URLQueryItem(name: "select", value: "invite_code")
+        ]
+        
+        var getRequest = URLRequest(url: getComponents.url!)
+        getRequest.httpMethod = "GET"
+        getRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        getRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        
+        let (codeData, codeResponse) = try await URLSession.shared.data(for: getRequest)
+        guard let codeHttp = codeResponse as? HTTPURLResponse,
+              (200..<300).contains(codeHttp.statusCode) else {
+            throw NSError(domain: "SupabasePairCode",
+                          code: (codeResponse as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Не удалось получить код приглашения"])
+        }
+        
+        let codeJson = try JSONSerialization.jsonObject(with: codeData, options: [])
+        guard let codeArr = codeJson as? [[String: Any]], let codeObj = codeArr.first,
+              let inviteCode = codeObj["invite_code"] as? String else {
+            throw NSError(domain: "SupabasePairCode",
+                          code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Не удалось распарсить код приглашения"])
+        }
+        
+        print("🔗 createPairAndInviteCode: код получен, inviteCode=\(inviteCode)")
+        
+        // 4. Добавляем первого участника в pair_members
+        let memberId = UUID().uuidString
+        let memberBodyJson = """
+        [
+          {
+            "pair_id": "\(jsonEscape(pairId))",
+            "user_id": "\(jsonEscape(userId))"
+          }
+        ]
+        """
+        
+        var memberRequest = URLRequest(url: SUPABASE_URL.appendingPathComponent("rest/v1/pair_members"))
+        memberRequest.httpMethod = "POST"
+        memberRequest.httpBody = memberBodyJson.data(using: .utf8)
+        memberRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        memberRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        memberRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        memberRequest.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        memberRequest.timeoutInterval = 15
+        
+        let (memberData, memberResponse) = try await URLSession.shared.data(for: memberRequest)
+        guard let memberHttp = memberResponse as? HTTPURLResponse,
+              (200..<300).contains(memberHttp.statusCode) else {
+            let body = String(data: memberData, encoding: .utf8) ?? ""
+            throw NSError(domain: "SupabasePairMember",
+                          code: (memberResponse as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Не удалось добавить участника: \(body)"])
+        }
+        
+        print("🔗 createPairAndInviteCode: участник добавлен, memberId=\(memberId)")
+        
+        return (pairId: pairId, memberId: memberId, inviteCode: inviteCode)
+    }
+    
+    /// Подключиться к паре по коду
+    func joinPairByCode(deviceId: String, code: String) async throws -> (pairId: String, memberId: String) {
+        print("🔗 joinPairByCode: начало для deviceId=\(deviceId), code=\(code)")
+        
+        // 1. Получаем или создаём app_user
+        let userId = try await getOrCreateAppUser(deviceId: deviceId)
+        print("🔗 joinPairByCode: userId=\(userId)")
+        
+        // 2. Ищем пару по коду
+        var pairComponents = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/pairs"),
+            resolvingAgainstBaseURL: false
+        )!
+        pairComponents.queryItems = [
+            URLQueryItem(name: "invite_code", value: "eq.\(code)"),
+            URLQueryItem(name: "select", value: "id")
+        ]
+        
+        var pairRequest = URLRequest(url: pairComponents.url!)
+        pairRequest.httpMethod = "GET"
+        pairRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        pairRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        
+        let (pairData, pairResponse) = try await URLSession.shared.data(for: pairRequest)
+        guard let pairHttp = pairResponse as? HTTPURLResponse,
+              (200..<300).contains(pairHttp.statusCode) else {
+            throw NSError(domain: "SupabasePairFind",
+                          code: (pairResponse as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Ошибка подключения к серверу"])
+        }
+        
+        let pairJson = try JSONSerialization.jsonObject(with: pairData, options: [])
+        guard let pairArr = pairJson as? [[String: Any]], pairArr.count > 0 else {
+            throw NSError(domain: "SupabasePairFind",
+                          code: 404,
+                          userInfo: [NSLocalizedDescriptionKey: "Код приглашения не найден или истёк"])
+        }
+        
+        guard let pairObj = pairArr.first,
+              let pairId = pairObj["id"] as? String else {
+            throw NSError(domain: "SupabasePairFind",
+                          code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Ошибка при распарсе ответа"])
+        }
+        
+        print("🔗 joinPairByCode: пара найдена, pairId=\(pairId)")
+        
+        // 3. Добавляем пользователя в пару
+        let memberId = UUID().uuidString
+        let memberBodyJson = """
+        [
+          {
+            "pair_id": "\(jsonEscape(pairId))",
+            "user_id": "\(jsonEscape(userId))"
+          }
+        ]
+        """
+        
+        var memberRequest = URLRequest(url: SUPABASE_URL.appendingPathComponent("rest/v1/pair_members"))
+        memberRequest.httpMethod = "POST"
+        memberRequest.httpBody = memberBodyJson.data(using: .utf8)
+        memberRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        memberRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        memberRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        memberRequest.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        memberRequest.timeoutInterval = 15
+        
+        let (memberData, memberResponse) = try await URLSession.shared.data(for: memberRequest)
+        guard let memberHttp = memberResponse as? HTTPURLResponse,
+              (200..<300).contains(memberHttp.statusCode) else {
+            let body = String(data: memberData, encoding: .utf8) ?? ""
+            
+            // Проверяем если ошибка "уникального ограничения" — может быть пользователь уже в паре
+            if body.contains("duplicate key") || body.contains("uniq_user_one_pair") {
+                throw NSError(domain: "SupabasePairJoin",
+                              code: 409,
+                              userInfo: [NSLocalizedDescriptionKey: "Вы уже состоите в паре"])
+            }
+            
+            throw NSError(domain: "SupabasePairJoin",
+                          code: (memberResponse as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Не удалось присоединиться к паре: \(body)"])
+        }
+        
+        print("🔗 joinPairByCode: успешно присоединены, memberId=\(memberId)")
+        
+        return (pairId: pairId, memberId: memberId)
+    }
+    
+    /// Проверить, есть ли пара для данного deviceId
+    func fetchMyPair(deviceId: String) async throws -> (pairId: String, memberId: String)? {
+        print("🔗 fetchMyPair: проверка для deviceId=\(deviceId)")
+        
+        // 1. Ищем app_user по device_id
+        var userComponents = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/app_users"),
+            resolvingAgainstBaseURL: false
+        )!
+        userComponents.queryItems = [
+            URLQueryItem(name: "device_id", value: "eq.\(deviceId)"),
+            URLQueryItem(name: "select", value: "id")
+        ]
+        
+        var userRequest = URLRequest(url: userComponents.url!)
+        userRequest.httpMethod = "GET"
+        userRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        userRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        
+        let (userData, userResponse) = try await URLSession.shared.data(for: userRequest)
+        guard let userHttp = userResponse as? HTTPURLResponse,
+              (200..<300).contains(userHttp.statusCode) else {
+            return nil
+        }
+        
+        let userJson = try JSONSerialization.jsonObject(with: userData, options: [])
+        guard let userArr = userJson as? [[String: Any]], userArr.count > 0,
+              let userObj = userArr.first,
+              let userId = userObj["id"] as? String else {
+            return nil
+        }
+        
+        print("🔗 fetchMyPair: найден userId=\(userId)")
+        
+        // 2. Ищем пару по userId в pair_members
+        var pairComponents = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/pair_members"),
+            resolvingAgainstBaseURL: false
+        )!
+        pairComponents.queryItems = [
+            URLQueryItem(name: "user_id", value: "eq.\(userId)"),
+            URLQueryItem(name: "select", value: "pair_id")
+        ]
+        
+        var pairRequest = URLRequest(url: pairComponents.url!)
+        pairRequest.httpMethod = "GET"
+        pairRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        pairRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        
+        let (pairData, pairResponse) = try await URLSession.shared.data(for: pairRequest)
+        guard let pairHttp = pairResponse as? HTTPURLResponse,
+              (200..<300).contains(pairHttp.statusCode) else {
+            return nil
+        }
+        
+        let pairJson = try JSONSerialization.jsonObject(with: pairData, options: [])
+        guard let pairArr = pairJson as? [[String: Any]], pairArr.count > 0,
+              let pairObj = pairArr.first,
+              let pairId = pairObj["pair_id"] as? String else {
+            return nil
+        }
+        
+        print("🔗 fetchMyPair: найдена пара pairId=\(pairId)")
+        
+        let memberId = UUID().uuidString
+        return (pairId: pairId, memberId: memberId)
+    }
+    
+    /// Получить или создать app_user по deviceId
+    private func getOrCreateAppUser(deviceId: String) async throws -> String {
+        print("🔗 getOrCreateAppUser: проверка для deviceId=\(deviceId)")
+        
+        // 1. Ищем существующего пользователя
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/app_users"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "device_id", value: "eq.\(deviceId)"),
+            URLQueryItem(name: "select", value: "id")
+        ]
+        
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "GET"
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "SupabaseAppUser",
+                          code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Ошибка получения пользователя"])
+        }
+        
+        let json = try JSONSerialization.jsonObject(with: data, options: [])
+        if let arr = json as? [[String: Any]], arr.count > 0,
+           let obj = arr.first,
+           let userId = obj["id"] as? String {
+            print("🔗 getOrCreateAppUser: найден userId=\(userId)")
+            return userId
+        }
+        
+        // 2. Создаём нового пользователя
+        let userId = UUID().uuidString
+        let bodyJson = """
+        [
+          {
+            "id": "\(jsonEscape(userId))",
+            "device_id": "\(jsonEscape(deviceId))",
+            "role": null
+          }
+        ]
+        """
+        
+        var createRequest = URLRequest(url: SUPABASE_URL.appendingPathComponent("rest/v1/app_users"))
+        createRequest.httpMethod = "POST"
+        createRequest.httpBody = bodyJson.data(using: .utf8)
+        createRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        createRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        createRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        createRequest.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        createRequest.timeoutInterval = 15
+        
+        let (createData, createResponse) = try await URLSession.shared.data(for: createRequest)
+        guard let createHttp = createResponse as? HTTPURLResponse,
+              (200..<300).contains(createHttp.statusCode) else {
+            let body = String(data: createData, encoding: .utf8) ?? ""
+            throw NSError(domain: "SupabaseAppUserCreate",
+                          code: (createResponse as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Не удалось создать пользователя: \(body)"])
+        }
+        
+        print("🔗 getOrCreateAppUser: создан новый userId=\(userId)")
+        return userId
+    }
+    
+    /// Получить существующую пару пользователя или создать новую
+    func getOrCreatePairWithCode(deviceId: String) async throws -> (pairId: String, inviteCode: String) {
+        print("🔗 getOrCreatePairWithCode: проверка для deviceId=\(deviceId)")
+        
+        // 1. Получаем или создаём app_user
+        let userId = try await getOrCreateAppUser(deviceId: deviceId)
+        print("🔗 getOrCreatePairWithCode: userId=\(userId)")
+        
+        // 2. Проверяем, есть ли уже пара у этого пользователя
+        var existingComponents = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/pair_members"),
+            resolvingAgainstBaseURL: false
+        )!
+        existingComponents.queryItems = [
+            URLQueryItem(name: "user_id", value: "eq.\(userId)"),
+            URLQueryItem(name: "select", value: "pair_id")
+        ]
+        
+        var existingRequest = URLRequest(url: existingComponents.url!)
+        existingRequest.httpMethod = "GET"
+        existingRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        existingRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        
+        let (existingData, existingResponse) = try await URLSession.shared.data(for: existingRequest)
+        if let existingHttp = existingResponse as? HTTPURLResponse,
+           (200..<300).contains(existingHttp.statusCode) {
+            let existingJson = try JSONSerialization.jsonObject(with: existingData, options: [])
+            if let existingArr = existingJson as? [[String: Any]], existingArr.count > 0,
+               let existingObj = existingArr.first,
+               let existingPairId = existingObj["pair_id"] as? String {
+                print("🔗 getOrCreatePairWithCode: найдена существующая пара, pairId=\(existingPairId)")
+                
+                // Получаем invite_code существующей пары
+                var codeComponents = URLComponents(
+                    url: SUPABASE_URL.appendingPathComponent("rest/v1/pairs"),
+                    resolvingAgainstBaseURL: false
+                )!
+                codeComponents.queryItems = [
+                    URLQueryItem(name: "id", value: "eq.\(existingPairId)"),
+                    URLQueryItem(name: "select", value: "invite_code")
+                ]
+                
+                var codeRequest = URLRequest(url: codeComponents.url!)
+                codeRequest.httpMethod = "GET"
+                codeRequest.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+                codeRequest.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+                
+                let (codeData, codeResponse) = try await URLSession.shared.data(for: codeRequest)
+                if let codeHttp = codeResponse as? HTTPURLResponse,
+                   (200..<300).contains(codeHttp.statusCode) {
+                    let codeJson = try JSONSerialization.jsonObject(with: codeData, options: [])
+                    if let codeArr = codeJson as? [[String: Any]], let codeObj = codeArr.first,
+                       let inviteCode = codeObj["invite_code"] as? String {
+                        print("🔗 getOrCreatePairWithCode: найден существующий код, code=\(inviteCode)")
+                        return (pairId: existingPairId, inviteCode: inviteCode)
+                    }
+                }
+            }
+        }
+        
+        // 3. Пары нет - создаём новую
+        print("🔗 getOrCreatePairWithCode: пары не найдено, создаём новую")
+        let result = try await createPairAndInviteCode(deviceId: deviceId)
+        return (pairId: result.pairId, inviteCode: result.inviteCode)
+    }
+    */  // Конец закомментированного старого кода
 }
 
 private func jsonEscape(_ s: String) -> String {
@@ -1757,4 +2170,3 @@ private func formatLocalDateTime(_ date: Date) -> String {
     df.dateFormat = "dd.MM.yyyy HH:mm"
     return df.string(from: date)
 }
-
