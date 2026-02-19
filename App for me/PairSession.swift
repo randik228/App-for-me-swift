@@ -23,6 +23,18 @@ final class PairSession: ObservableObject {
         }
     }
     
+    @Published var userId: String? {
+        didSet {
+            UserDefaults.standard.set(userId, forKey: "pair_user_id")
+        }
+    }
+    
+    @Published var partnerUserId: String? {
+        didSet {
+            UserDefaults.standard.set(partnerUserId, forKey: "pair_partner_user_id")
+        }
+    }
+    
     @Published var isConnected: Bool {
         didSet {
             UserDefaults.standard.set(isConnected, forKey: "pair_is_connected")
@@ -39,13 +51,16 @@ final class PairSession: ObservableObject {
     
     /// Полная пара = оба партнера подключены
     var isPairComplete: Bool {
-        isConnected && partnerConnected
+        // Проверяем флаги ИЛИ наличие partnerUserId (на случай перезапуска)
+        (isConnected && partnerConnected) || (pairId != nil && partnerUserId != nil && userId != nil)
     }
     
     init(selectedGender: String = "") {
         self.selectedGender = UserDefaults.standard.string(forKey: "pair_selected_gender") ?? selectedGender
         self.pairId = UserDefaults.standard.string(forKey: "pair_id")
         self.memberId = UserDefaults.standard.string(forKey: "pair_member_id")
+        self.userId = UserDefaults.standard.string(forKey: "pair_user_id")
+        self.partnerUserId = UserDefaults.standard.string(forKey: "pair_partner_user_id")
         self.isConnected = UserDefaults.standard.bool(forKey: "pair_is_connected")
         self.partnerConnected = UserDefaults.standard.bool(forKey: "pair_partner_connected")
         print("📍 PairSession: инициализация, pairId = \(pairId ?? "nil"), gender = \(self.selectedGender), isConnected = \(isConnected), partnerConnected = \(partnerConnected)")
@@ -56,11 +71,15 @@ final class PairSession: ObservableObject {
         selectedGender = ""
         pairId = nil
         memberId = nil
+        userId = nil
+        partnerUserId = nil
         isConnected = false
         partnerConnected = false
         UserDefaults.standard.removeObject(forKey: "pair_selected_gender")
         UserDefaults.standard.removeObject(forKey: "pair_id")
         UserDefaults.standard.removeObject(forKey: "pair_member_id")
+        UserDefaults.standard.removeObject(forKey: "pair_user_id")
+        UserDefaults.standard.removeObject(forKey: "pair_partner_user_id")
         UserDefaults.standard.removeObject(forKey: "pair_is_connected")
         UserDefaults.standard.removeObject(forKey: "pair_partner_connected")
         print("📍 PairSession: очищена")
@@ -71,11 +90,15 @@ final class PairSession: ObservableObject {
         selectedGender = ""
         pairId = nil
         memberId = nil
+        userId = nil
+        partnerUserId = nil
         isConnected = false
         partnerConnected = false
         UserDefaults.standard.removeObject(forKey: "pair_selected_gender")
         UserDefaults.standard.removeObject(forKey: "pair_id")
         UserDefaults.standard.removeObject(forKey: "pair_member_id")
+        UserDefaults.standard.removeObject(forKey: "pair_user_id")
+        UserDefaults.standard.removeObject(forKey: "pair_partner_user_id")
         UserDefaults.standard.removeObject(forKey: "pair_is_connected")
         UserDefaults.standard.removeObject(forKey: "pair_partner_connected")
         print("📍 PairSession: сброс пола и пары")

@@ -367,6 +367,140 @@ extension Event {
     }
 }
 
+// MARK: - Helper Functions (должны быть ДО использования в PairMailDTO)
+
+private func jsonEscape(_ s: String) -> String {
+    s.replacingOccurrences(of: "\"", with: "\\\"")
+}
+
+private func iso8601String(_ date: Date) -> String {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return f.string(from: date)
+}
+
+private func parseSupabaseTimestamp(_ raw: String) -> Date? {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if s.isEmpty { return nil }
+
+    let iso1 = ISO8601DateFormatter()
+    iso1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let d = iso1.date(from: s) { return d }
+
+    let iso2 = ISO8601DateFormatter()
+    iso2.formatOptions = [.withInternetDateTime]
+    if let d = iso2.date(from: s) { return d }
+
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(secondsFromGMT: 0)
+
+    let formats = [
+        "yyyy-MM-dd HH:mm:ss.SSSXXXXX",
+        "yyyy-MM-dd HH:mm:ssXXXXX",
+        "yyyy-MM-dd HH:mm:ss.SSSX",
+        "yyyy-MM-dd HH:mm:ssX",
+        "yyyy-MM-dd HH:mm:ss.SSSZ",
+        "yyyy-MM-dd HH:mm:ssZ"
+    ]
+
+    for fmt in formats {
+        f.dateFormat = fmt
+        if let d = f.date(from: s) { return d }
+    }
+
+    return nil
+}
+
+private func formatLocalDateTime(_ date: Date) -> String {
+    let df = DateFormatter()
+    df.locale = Locale.current
+    df.timeZone = TimeZone.current
+    df.dateFormat = "dd.MM.yyyy HH:mm"
+    return df.string(from: date)
+}
+
+// Простая мапа Content-Type по расширению файла
+private func mimeType(forFileName name: String) -> String {
+    let lower = name.lowercased()
+    if lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") { return "image/jpeg" }
+    if lower.hasSuffix(".png") { return "image/png" }
+    if lower.hasSuffix(".heic") { return "image/heic" }
+    if lower.hasSuffix(".gif") { return "image/gif" }
+    return "application/octet-stream"
+}
+
+// MARK: - Пара Mail (pair_mail)
+
+struct PairMailDTO: Identifiable, Codable {
+    let id: String
+    var pairId: String
+    var senderUserId: String
+    var receiverUserId: String
+    var subject: String?
+    var body: String
+    var createdAt: Date?
+    var readAt: Date?
+    var deletedBySender: Bool
+    var deletedByReceiver: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case pairId = "pair_id"
+        case senderUserId = "sender_user_id"
+        case receiverUserId = "receiver_user_id"
+        case subject
+        case body
+        case createdAt = "created_at"
+        case readAt = "read_at"
+        case deletedBySender = "deleted_by_sender"
+        case deletedByReceiver = "deleted_by_receiver"
+    }
+    
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        pairId = try container.decode(String.self, forKey: .pairId)
+        senderUserId = try container.decode(String.self, forKey: .senderUserId)
+        receiverUserId = try container.decode(String.self, forKey: .receiverUserId)
+        subject = try container.decodeIfPresent(String.self, forKey: .subject)
+        body = try container.decode(String.self, forKey: .body)
+        deletedBySender = try container.decode(Bool.self, forKey: .deletedBySender)
+        deletedByReceiver = try container.decode(Bool.self, forKey: .deletedByReceiver)
+        
+        if let createdAtStr = try container.decodeIfPresent(String.self, forKey: .createdAt) {
+            createdAt = parseSupabaseTimestamp(createdAtStr)
+        } else {
+            createdAt = nil
+        }
+        
+        if let readAtStr = try container.decodeIfPresent(String.self, forKey: .readAt) {
+            readAt = parseSupabaseTimestamp(readAtStr)
+        } else {
+            readAt = nil
+        }
+    }
+    
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(pairId, forKey: .pairId)
+        try container.encode(senderUserId, forKey: .senderUserId)
+        try container.encode(receiverUserId, forKey: .receiverUserId)
+        try container.encodeIfPresent(subject, forKey: .subject)
+        try container.encode(body, forKey: .body)
+        try container.encode(deletedBySender, forKey: .deletedBySender)
+        try container.encode(deletedByReceiver, forKey: .deletedByReceiver)
+        
+        if let createdAt = createdAt {
+            try container.encode(iso8601String(createdAt), forKey: .createdAt)
+        }
+        if let readAt = readAt {
+            try container.encode(iso8601String(readAt), forKey: .readAt)
+        }
+    }
+}
+
 // MARK: - Пары (app_users, pairs, pair_members)
 
 
@@ -1706,7 +1840,7 @@ final class SupabaseClient {
     // - joinPairByCode()
     // - fetchPairById()
     
-    /*
+    
     /// Создать новую пару и приглашение (УСТАРЕЛО)
     func createPairAndInviteCode(deviceId: String) async throws -> (pairId: String, memberId: String, inviteCode: String) {
         print("🔗 createPairAndInviteCode: начало для deviceId=\(deviceId)")
@@ -2105,68 +2239,216 @@ final class SupabaseClient {
         let result = try await createPairAndInviteCode(deviceId: deviceId)
         return (pairId: result.pairId, inviteCode: result.inviteCode)
     }
-    */  // Конец закомментированного старого кода
-}
-
-private func jsonEscape(_ s: String) -> String {
-    s.replacingOccurrences(of: "\"", with: "\\\"")
-}
-
-private func iso8601String(_ date: Date) -> String {
-    let f = ISO8601DateFormatter()
-    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return f.string(from: date)
-}
-
-// Простая мапа Content-Type по расширению файла
-private func mimeType(forFileName name: String) -> String {
-    let lower = name.lowercased()
-    if lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") { return "image/jpeg" }
-    if lower.hasSuffix(".png") { return "image/png" }
-    if lower.hasSuffix(".heic") { return "image/heic" }
-    if lower.hasSuffix(".gif") { return "image/gif" }
-    return "application/octet-stream"
-}
-
-// MARK: - Time helpers
-
-private func parseSupabaseTimestamp(_ raw: String) -> Date? {
-    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    if s.isEmpty { return nil }
-
-    let iso1 = ISO8601DateFormatter()
-    iso1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let d = iso1.date(from: s) { return d }
-
-    let iso2 = ISO8601DateFormatter()
-    iso2.formatOptions = [.withInternetDateTime]
-    if let d = iso2.date(from: s) { return d }
-
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.timeZone = TimeZone(secondsFromGMT: 0)
-
-    let formats = [
-        "yyyy-MM-dd HH:mm:ss.SSSXXXXX",
-        "yyyy-MM-dd HH:mm:ssXXXXX",
-        "yyyy-MM-dd HH:mm:ss.SSSX",
-        "yyyy-MM-dd HH:mm:ssX",
-        "yyyy-MM-dd HH:mm:ss.SSSZ",
-        "yyyy-MM-dd HH:mm:ssZ"
-    ]
-
-    for fmt in formats {
-        f.dateFormat = fmt
-        if let d = f.date(from: s) { return d }
+    
+    // MARK: - Почта (pair_mail)
+    
+    /// Получить входящие письма
+    func fetchInbox(pairId: String, myUserId: String) async throws -> [PairMailDTO] {
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/pair_mail"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "*"),
+            URLQueryItem(name: "pair_id", value: "eq.\(pairId)"),
+            URLQueryItem(name: "receiver_user_id", value: "eq.\(myUserId)"),
+            URLQueryItem(name: "deleted_by_receiver", value: "eq.false"),
+            URLQueryItem(name: "order", value: "created_at.desc")
+        ]
+        
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "GET"
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 15
+        
+        print("📬 fetchInbox: GET \(components.url?.absoluteString ?? "?")")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "SupabaseMailInbox", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Unknown HTTP response"])
+        }
+        
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw NSError(domain: "SupabaseMailInbox", code: http.statusCode,
+                          userInfo: [NSLocalizedDescriptionKey: "Ошибка загрузки входящих: \(body)"])
+        }
+        
+        let messages = try JSONDecoder().decode([PairMailDTO].self, from: data)
+        print("📬 fetchInbox: получено \(messages.count) писем")
+        return messages
     }
-
-    return nil
-}
-
-private func formatLocalDateTime(_ date: Date) -> String {
-    let df = DateFormatter()
-    df.locale = Locale.current
-    df.timeZone = TimeZone.current
-    df.dateFormat = "dd.MM.yyyy HH:mm"
-    return df.string(from: date)
+    
+    /// Получить отправленные письма
+    func fetchSent(pairId: String, myUserId: String) async throws -> [PairMailDTO] {
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/pair_mail"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "*"),
+            URLQueryItem(name: "pair_id", value: "eq.\(pairId)"),
+            URLQueryItem(name: "sender_user_id", value: "eq.\(myUserId)"),
+            URLQueryItem(name: "deleted_by_sender", value: "eq.false"),
+            URLQueryItem(name: "order", value: "created_at.desc")
+        ]
+        
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "GET"
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 15
+        
+        print("📤 fetchSent: GET \(components.url?.absoluteString ?? "?")")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "SupabaseMailSent", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Unknown HTTP response"])
+        }
+        
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw NSError(domain: "SupabaseMailSent", code: http.statusCode,
+                          userInfo: [NSLocalizedDescriptionKey: "Ошибка загрузки отправленных: \(body)"])
+        }
+        
+        let messages = try JSONDecoder().decode([PairMailDTO].self, from: data)
+        print("📤 fetchSent: получено \(messages.count) писем")
+        return messages
+    }
+    
+    /// Отправить письмо
+    func sendMail(pairId: String, senderUserId: String, receiverUserId: String, subject: String?, body: String) async throws {
+        let messageId = UUID().uuidString
+        let subjectPart = subject != nil ? "\"\(jsonEscape(subject!))\"" : "null"
+        
+        let bodyJson = """
+        [
+          {
+            "id": "\(jsonEscape(messageId))",
+            "pair_id": "\(jsonEscape(pairId))",
+            "sender_user_id": "\(jsonEscape(senderUserId))",
+            "receiver_user_id": "\(jsonEscape(receiverUserId))",
+            "subject": \(subjectPart),
+            "body": "\(jsonEscape(body))",
+            "deleted_by_sender": false,
+            "deleted_by_receiver": false
+          }
+        ]
+        """
+        
+        var request = URLRequest(url: SUPABASE_URL.appendingPathComponent("rest/v1/pair_mail"))
+        request.httpMethod = "POST"
+        request.httpBody = bodyJson.data(using: .utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        request.timeoutInterval = 15
+        
+        print("📮 sendMail: POST /pair_mail, messageId=\(messageId)")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "SupabaseMailSend", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Unknown HTTP response"])
+        }
+        
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw NSError(domain: "SupabaseMailSend", code: http.statusCode,
+                          userInfo: [NSLocalizedDescriptionKey: "Ошибка отправки письма: \(body)"])
+        }
+        
+        print("✅ sendMail: письмо отправлено")
+    }
+    
+    /// Отметить письмо как прочитанное
+    func markRead(messageId: String) async throws {
+        let now = iso8601String(Date())
+        let bodyJson = """
+        {"read_at": "\(now)"}
+        """
+        
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/pair_mail"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "id", value: "eq.\(messageId)")
+        ]
+        
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "PATCH"
+        request.httpBody = bodyJson.data(using: .utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        request.timeoutInterval = 15
+        
+        print("✓ markRead: messageId=\(messageId)")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "SupabaseMailRead", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Unknown HTTP response"])
+        }
+        
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            print("⚠️ markRead error: \(body)")
+            return // Не выбрасываем ошибку - это не критично
+        }
+    }
+    
+    /// Удалить письмо для текущего пользователя
+    func deleteMailForMe(messageId: String, myUserId: String, isSender: Bool) async throws {
+        let bodyJson: String
+        if isSender {
+            bodyJson = """
+            {"deleted_by_sender": true}
+            """
+        } else {
+            bodyJson = """
+            {"deleted_by_receiver": true}
+            """
+        }
+        
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/pair_mail"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "id", value: "eq.\(messageId)")
+        ]
+        
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "PATCH"
+        request.httpBody = bodyJson.data(using: .utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        request.timeoutInterval = 15
+        
+        print("🗑 deleteMailForMe: messageId=\(messageId), isSender=\(isSender)")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "SupabaseMailDelete", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Unknown HTTP response"])
+        }
+        
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw NSError(domain: "SupabaseMailDelete", code: http.statusCode,
+                          userInfo: [NSLocalizedDescriptionKey: "Ошибка удаления письма: \(body)"])
+        }
+        
+        print("✅ deleteMailForMe: письмо удалено")
+    }
 }

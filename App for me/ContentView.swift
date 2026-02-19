@@ -18,19 +18,24 @@ struct ContentView: View {
                     Text("Контент")
                 }
 
-            // Новая вкладка: Достижения
+            MailScreen()
+                .tabItem {
+                    Image(systemName: "envelope.fill")
+                    Text("Почта")
+                }
+
             AchievementsScreen()
                 .tabItem {
                     Image(systemName: "rosette")
                     Text("Достижения")
                 }
-            
+
             CommandsScreen()
                 .tabItem {
                     Image(systemName: "bolt.heart.fill")
                     Text("Команды")
                 }
-            
+
             SettingsScreen()
                 .tabItem {
                     Image(systemName: "gearshape.fill")

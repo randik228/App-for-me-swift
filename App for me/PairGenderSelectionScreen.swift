@@ -2,17 +2,21 @@ import SwiftUI
 
 struct PairGenderSelectionScreen: View {
     @EnvironmentObject var pairSession: PairSession
+    @Environment(\.colorScheme) var colorScheme
     @State private var selectedGender: String? = nil
     @State private var showAnimation = false
     @State private var shouldProceed = false
     
     var body: some View {
         ZStack {
-            // Фон с градиентом
+            // Фон с градиентом - адаптивный к тёмной/светлой теме
             LinearGradient(
-                gradient: Gradient(colors: [
+                gradient: Gradient(colors: colorScheme == .dark ? [
+                    Color(red: 0.12, green: 0.08, blue: 0.14),
+                    Color(red: 0.10, green: 0.08, blue: 0.16)
+                ] : [
                     Color(red: 1.0, green: 0.95, blue: 0.98),
-                    Color(red: 0.95, green: 0.9, blue: 0.99)
+                    Color(red: 0.95, green: 0.90, blue: 0.99)
                 ]),
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -26,13 +30,13 @@ struct PairGenderSelectionScreen: View {
                     VStack(spacing: 12) {
                         Text("Добро пожаловать!")
                             .font(.system(size: 32, weight: .bold))
-                            .foregroundColor(.black)
+                            .foregroundColor(.primary)
                             .opacity(showAnimation ? 1 : 0)
                             .offset(y: showAnimation ? 0 : -20)
                         
                         Text("Давай начнём с выбора пола")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.gray)
+                            .foregroundColor(.secondary)
                             .opacity(showAnimation ? 1 : 0)
                             .offset(y: showAnimation ? 0 : -20)
                     }
@@ -64,7 +68,7 @@ struct PairGenderSelectionScreen: View {
                 VStack(spacing: 20) {
                     Text("Выбери свой пол")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.black)
+                        .foregroundColor(.primary)
                     
                     HStack(spacing: 20) {
                         // Кнопка для парней

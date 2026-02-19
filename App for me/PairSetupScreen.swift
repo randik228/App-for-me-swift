@@ -4,6 +4,7 @@ import Supabase
 struct PairSetupScreen: View {
     @StateObject private var viewModel = PairViewModel()
     @EnvironmentObject var pairSession: PairSession
+    @Environment(\.colorScheme) var colorScheme
     
     @State private var deviceId = ""
     @State private var userId = ""
@@ -16,9 +17,12 @@ struct PairSetupScreen: View {
     var body: some View {
         ZStack {
             LinearGradient(
-                gradient: Gradient(colors: [
+                gradient: Gradient(colors: colorScheme == .dark ? [
+                    Color(red: 0.12, green: 0.08, blue: 0.14),
+                    Color(red: 0.10, green: 0.08, blue: 0.16)
+                ] : [
                     Color(red: 1.0, green: 0.95, blue: 0.98),
-                    Color(red: 0.95, green: 0.9, blue: 0.99)
+                    Color(red: 0.95, green: 0.90, blue: 0.99)
                 ]),
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -40,10 +44,15 @@ struct PairSetupScreen: View {
             Task { await initializeDeviceAndUser() }
         }
         .onChange(of: viewModel.isActivated) {
-            if viewModel.isActivated, let pairId = viewModel.pair?.id {
-                pairSession.pairId = pairId
+            if viewModel.isActivated, let pair = viewModel.pair {
+                pairSession.pairId = pair.id
                 pairSession.isConnected = true
                 pairSession.partnerConnected = true
+                // Сохраняем userId (из локальной переменной) и partnerUserId из пары
+                pairSession.userId = userId.isEmpty ? nil : userId
+                if let partnerUid = pair.partnerUserId {
+                    pairSession.partnerUserId = partnerUid
+                }
             }
         }
         .navigationBarHidden(true)
@@ -54,12 +63,13 @@ struct PairSetupScreen: View {
             VStack(spacing: 12) {
                 Text("Подключение пары")
                     .font(.system(size: 28, weight: .bold))
+                    .foregroundColor(.primary)
                     .opacity(showAnimation ? 1 : 0)
                     .offset(y: showAnimation ? 0 : -20)
                 
                 Text("Что ты хочешь сделать?")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.gray)
+                    .foregroundColor(.secondary)
                     .opacity(showAnimation ? 1 : 0)
                     .offset(y: showAnimation ? 0 : -20)
             }
@@ -214,11 +224,14 @@ struct PairSetupScreen: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .foregroundColor(.secondary)
                             
-                            TextField("Например: ABC123", text: $joinCode)
+                            TextField("Например: ABC123", text: Binding(
+                                get: { joinCode },
+                                set: { joinCode = $0.uppercased() }
+                            ))
                                 .textContentType(.none)
                                 .autocorrectionDisabled()
+                                .autocapitalization(.allCharacters)
                                 .font(.system(size: 24, weight: .bold, design: .monospaced))
-                                .textCase(.uppercase)
                                 .padding(16)
                                 .background(Color(.secondarySystemBackground))
                                 .cornerRadius(12)
@@ -287,16 +300,7 @@ struct PairSetupScreen: View {
                 }
             }
             
-            if !viewModel.isActivated {
-                Button(action: { Task { await viewModel.checkActivation(pairId: viewModel.pair?.id ?? "") } }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.clockwise")
-                        Text("Обновить")
-                    }
-                    .fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 10)
-                    .foregroundColor(.blue).background(Color.blue.opacity(0.1)).cornerRadius(10)
-                }
-            }
+
         }
         .padding(20).background(Color(.systemBackground)).cornerRadius(16).padding(.horizontal, 20)
     }
@@ -311,21 +315,21 @@ struct PairSetupScreen: View {
     private func createPair() {
         Task {
             if userId.isEmpty { await initializeDeviceAndUser() }
-            await viewModel.loadOrCreatePair(userId: userId, deviceId: deviceId, role: pairSession.selectedGender)
-            if viewModel.pair != nil { viewModel.startPollingActivation() }
+            await viewModel.loadOrCreatePair(userId: userId, deviceId: deviceId, role: pairSession.selectedGender, session: pairSession)
+            if viewModel.pair != nil { viewModel.startPollingActivation(session: pairSession) }
         }
     }
     
     private func joinPair() {
         Task {
             if userId.isEmpty { await initializeDeviceAndUser() }
-            await viewModel.joinPairByCode(userId: userId, deviceId: deviceId, inviteCode: joinCode.trimmingCharacters(in: .whitespaces), role: pairSession.selectedGender)
+            await viewModel.joinPairByCode(userId: userId, deviceId: deviceId, inviteCode: joinCode.trimmingCharacters(in: .whitespaces), role: pairSession.selectedGender, session: pairSession)
             
             await MainActor.run {
                 if let error = viewModel.error, (error.contains("однополые") || error.contains("Однополые")) {
                     print("🚫 Однополые пары не поддерживаются. Показываем кнопку возврата.")
                 } else if viewModel.pair != nil {
-                    viewModel.startPollingActivation()
+                    viewModel.startPollingActivation(session: pairSession)
                 }
             }
         }

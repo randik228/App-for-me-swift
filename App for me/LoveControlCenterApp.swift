@@ -27,12 +27,18 @@ struct LoveControlCenterApp: App {
                 }
             } else if pairSession.isPairComplete {
                 // ТОЛЬКО ПОЛНАЯ ПАРА может видеть основное приложение
-                ContentView()
-                    .onAppear {
-                        NotificationsManager.shared.requestAuthorization()
-                    }
-                    .environmentObject(eventsViewModel)
-                    .environmentObject(pairSession)
+                // Выбираем интерфейс по полу
+                if pairSession.selectedGender == "girl" {
+                    GirlContentView()
+                        .environmentObject(pairSession)
+                } else {
+                    ContentView()
+                        .onAppear {
+                            NotificationsManager.shared.requestAuthorization()
+                        }
+                        .environmentObject(eventsViewModel)
+                        .environmentObject(pairSession)
+                }
             } else {
                 // Не полная пара - показываем экран регистрации
                 if pairSession.selectedGender.isEmpty {
