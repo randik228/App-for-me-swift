@@ -65,5 +65,20 @@ final class PairSession: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "pair_partner_connected")
         print("📍 PairSession: очищена")
     }
+    
+    /// Сброс выбора пола и парных данных (для возврата на выбор пола)
+    func resetGenderAndPair() {
+        selectedGender = ""
+        pairId = nil
+        memberId = nil
+        isConnected = false
+        partnerConnected = false
+        UserDefaults.standard.removeObject(forKey: "pair_selected_gender")
+        UserDefaults.standard.removeObject(forKey: "pair_id")
+        UserDefaults.standard.removeObject(forKey: "pair_member_id")
+        UserDefaults.standard.removeObject(forKey: "pair_is_connected")
+        UserDefaults.standard.removeObject(forKey: "pair_partner_connected")
+        print("📍 PairSession: сброс пола и пары")
+    }
 }
 

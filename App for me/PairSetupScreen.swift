@@ -44,7 +44,6 @@ struct PairSetupScreen: View {
                 pairSession.pairId = pairId
                 pairSession.isConnected = true
                 pairSession.partnerConnected = true
-                print("✅ Пара ПОЛНОСТЬЮ активирована: both sides connected")
             }
         }
         .navigationBarHidden(true)
@@ -91,19 +90,33 @@ struct PairSetupScreen: View {
                 )
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 40)
+            
+            Button(action: {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    pairSession.resetGenderAndPair()
+                }
+            }) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.uturn.left")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text("Выбрать другой пол")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .foregroundColor(.gray)
+                .background(Color.gray.opacity(0.1))
+                .cornerRadius(10)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
         }
     }
     
     var createPairFlow: some View {
         VStack(spacing: 0) {
             HStack {
-                // ВАЖНО: Кнопка "Назад" - удаляет пару и возвращает на предыдущий экран
-                Button(action: { 
-                    Task {
-                        await deletePairAndReturn()
-                    }
-                }) {
+                Button(action: { Task { await deletePairAndReturn() } }) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.blue)
@@ -165,44 +178,71 @@ struct PairSetupScreen: View {
                         .padding(.vertical, 40)
                     } else if let error = viewModel.error {
                         ErrorCard(message: error).padding(.horizontal, 20)
+                        
+                        // Если ошибка о однополой паре - добавляем кнопку возврата на выбор пола
+                        if error.contains("однополые") || error.contains("Однополые") {
+                            Button(action: {
+                                withAnimation(.easeInOut(duration: 0.3)) {
+                                    pairSession.resetGenderAndPair()
+                                    viewModel.error = nil
+                                    showingJoinFlow = false
+                                    joinCode = ""
+                                }
+                            }) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.uturn.left")
+                                    Text("Выбрать другой пол")
+                                }
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .foregroundColor(.white)
+                                .background(Color.orange)
+                                .cornerRadius(10)
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.top, 10)
+                        }
                     } else if viewModel.isActivated {
                         successCard
                     }
                     
-                    VStack(spacing: 16) {
-                        Text("Введи код от партнёра")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .foregroundColor(.secondary)
-                        
-                        TextField("Например: ABC123", text: $joinCode)
-                            .textContentType(.none)
-                            .autocorrectionDisabled()
-                            .font(.system(size: 24, weight: .bold, design: .monospaced))
-                            .textCase(.uppercase)
-                            .padding(16)
-                            .background(Color(.secondarySystemBackground))
-                            .cornerRadius(12)
-                        
-                        HStack(spacing: 12) {
-                            Button(action: { withAnimation { showingJoinFlow = false; joinCode = ""; viewModel.error = nil } }) {
-                                Text("Отменить").fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 12)
-                                    .foregroundColor(.blue).background(Color.blue.opacity(0.1)).cornerRadius(10)
-                            }
+                    if !viewModel.isActivated && viewModel.error == nil {
+                        VStack(spacing: 16) {
+                            Text("Введи код от партнёра")
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .foregroundColor(.secondary)
                             
-                            Button(action: { joinPair() }) {
-                                HStack(spacing: 8) {
-                                    if viewModel.isLoading { ProgressView().tint(.white) }
-                                    else { Image(systemName: "link") }
-                                    Text("Подключиться")
+                            TextField("Например: ABC123", text: $joinCode)
+                                .textContentType(.none)
+                                .autocorrectionDisabled()
+                                .font(.system(size: 24, weight: .bold, design: .monospaced))
+                                .textCase(.uppercase)
+                                .padding(16)
+                                .background(Color(.secondarySystemBackground))
+                                .cornerRadius(12)
+                            
+                            HStack(spacing: 12) {
+                                Button(action: { withAnimation { showingJoinFlow = false; joinCode = ""; viewModel.error = nil } }) {
+                                    Text("Отменить").fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 12)
+                                        .foregroundColor(.blue).background(Color.blue.opacity(0.1)).cornerRadius(10)
                                 }
-                                .fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 12)
-                                    .foregroundColor(.white).background(Color.pink).cornerRadius(10)
+                                
+                                Button(action: { joinPair() }) {
+                                    HStack(spacing: 8) {
+                                        if viewModel.isLoading { ProgressView().tint(.white) }
+                                        else { Image(systemName: "link") }
+                                        Text("Подключиться")
+                                    }
+                                    .fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 12)
+                                        .foregroundColor(.white).background(Color.pink).cornerRadius(10)
+                                }
+                                .disabled(viewModel.isLoading || joinCode.isEmpty)
                             }
-                            .disabled(viewModel.isLoading || joinCode.isEmpty)
                         }
+                        .padding(20).background(Color(.systemBackground)).cornerRadius(16).padding(.horizontal, 20)
                     }
-                    .padding(20).background(Color(.systemBackground)).cornerRadius(16).padding(.horizontal, 20)
                     
                     Spacer(minLength: 20)
                 }
@@ -280,15 +320,20 @@ struct PairSetupScreen: View {
         Task {
             if userId.isEmpty { await initializeDeviceAndUser() }
             await viewModel.joinPairByCode(userId: userId, deviceId: deviceId, inviteCode: joinCode.trimmingCharacters(in: .whitespaces), role: pairSession.selectedGender)
-            if viewModel.pair != nil { viewModel.startPollingActivation() }
+            
+            await MainActor.run {
+                if let error = viewModel.error, (error.contains("однополые") || error.contains("Однополые")) {
+                    print("🚫 Однополые пары не поддерживаются. Показываем кнопку возврата.")
+                } else if viewModel.pair != nil {
+                    viewModel.startPollingActivation()
+                }
+            }
         }
     }
     
-    /// Удалить пару и вернуться на предыдущий экран
     private func deletePairAndReturn() async {
         print("🗑️ Удаление пары...")
         
-        // Если пара создана - удаляем из БД
         if let pairId = viewModel.pair?.id {
             do {
                 try await PairService.shared.deletePair(pairId: pairId)
@@ -298,14 +343,12 @@ struct PairSetupScreen: View {
             }
         }
         
-        // Очищаем локальные данные
         await MainActor.run {
             viewModel.pair = nil
             viewModel.error = nil
             viewModel.isLoading = false
             viewModel.stopPollingActivation()
             showingCreateFlow = false
-            print("✅ Возвращаемся на предыдущий экран")
         }
     }
     

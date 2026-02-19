@@ -198,6 +198,53 @@ class PairService {
         }
     }
     
+    /// Получить пользователя по userId
+    func fetchAppUserById(userId: String) async throws -> AppUserDTO? {
+        print("🔗 PairService.fetchAppUserById: userId=\(userId)")
+        
+        var components = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/app_users"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "*"),
+            URLQueryItem(name: "id", value: "eq.\(userId)"),
+            URLQueryItem(name: "limit", value: "1")
+        ]
+        
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "GET"
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 10
+        
+        print("📡 fetchAppUserById: GET /app_users?id=eq.\(userId)")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            print("❌ fetchAppUserById HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+            return nil
+        }
+        
+        let responseBody = String(data: data, encoding: .utf8) ?? ""
+        print("📥 fetchAppUserById: HTTP 200")
+        
+        do {
+            let users = try jsonDecoder.decode([AppUserDTO].self, from: data)
+            if let user = users.first {
+                print("✅ fetchAppUserById: найден user.id=\(user.id), role=\(user.role ?? "nil")")
+                return user
+            } else {
+                print("ℹ️ fetchAppUserById: пользователь не найден")
+                return nil
+            }
+        } catch {
+            print("❌ fetchAppUserById decoding error: \(error)")
+            return nil
+        }
+    }
+    
     // MARK: - pairs (CREATE)
     
     /// Создать новую пару
@@ -206,8 +253,8 @@ class PairService {
     /// - Отправляем ТОЛЬКО эти два поля!
     /// - invite_code генерируется триггером trg_pairs_invite
     /// - return=representation чтобы получить обратно с кодом
-    func createPair(ownerUserId: String, ownerDeviceId: String) async throws -> PairDTO {
-        print("🔗 PairService.createPair: ownerUserId=\(ownerUserId), ownerDeviceId=\(ownerDeviceId)")
+    func createPair(ownerUserId: String, ownerDeviceId: String, ownerRole: String) async throws -> PairDTO {
+        print("🔗 PairService.createPair: ownerUserId=\(ownerUserId), ownerDeviceId=\(ownerDeviceId), ownerRole=\(ownerRole)")
         
         let bodyJson = """
         [
@@ -449,8 +496,8 @@ class PairService {
     /// - partner_device_id text UNIQUE
     /// - PATCH /pairs?id=eq.pairId с обоими полями
     /// - Триггер trg_pairs_activated_at АВТОМАТИЧЕСКИ установит activated_at=now()!
-    func joinPair(pairId: String, partnerUserId: String, partnerDeviceId: String) async throws -> PairDTO {
-        print("🔗 PairService.joinPair: pairId=\(pairId), partnerUserId=\(partnerUserId)")
+    func joinPair(pairId: String, partnerUserId: String, partnerDeviceId: String, partnerRole: String) async throws -> PairDTO {
+        print("🔗 PairService.joinPair: pairId=\(pairId), partnerUserId=\(partnerUserId), partnerRole=\(partnerRole)")
         
         let bodyJson = """
         {

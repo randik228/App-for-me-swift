@@ -43,7 +43,8 @@ final class PairViewModel: ObservableObject {
                 print("   Step 3: createPair...")
                 let newPair = try await PairService.shared.createPair(
                     ownerUserId: appUser.id,
-                    ownerDeviceId: deviceId
+                    ownerDeviceId: deviceId,
+                    ownerRole: role
                 )
                 self.pair = newPair
                 print("   ✅ Step 3 OK: пара создана, id=\(newPair.id), code=\(newPair.inviteCode ?? "nil")")
@@ -96,6 +97,27 @@ final class PairViewModel: ObservableObject {
             }
             print("   ✅ Step 2 OK: найдена пара id=\(foundPair.id)")
             
+            // ВАЖНО: Проверяем что роли РАЗНЫЕ (однополые пары не поддерживаются)
+            // Роли хранятся в app_users таблице, поэтому проверяем через ownerUserId
+            if let ownerUserId = foundPair.ownerUserId {
+                print("   Step 2.5: Проверяем роли для защиты от однополых пар...")
+                if let ownerUser = try await PairService.shared.fetchAppUserById(userId: ownerUserId) {
+                    let ownerRole = ownerUser.role
+                    if let ownerRole = ownerRole, ownerRole == role {
+                        print("   ❌ ОШИБКА: Однополые пары не поддерживаются!")
+                        print("   Владелец пары: \(ownerRole), Вы пытаетесь присоединиться как: \(role)")
+                        
+                        await MainActor.run {
+                            self.error = "❌ Однополые пары пока не поддерживаются"
+                            isLoading = false
+                        }
+                        throw NSError(domain: "PairViewModel", code: -1,
+                                      userInfo: [NSLocalizedDescriptionKey: "Однополые пары пока не поддерживаются"])
+                    }
+                    print("   ✅ Step 2.5 OK: роли разные (владелец: \(ownerRole ?? "unknown"), партнер: \(role))")
+                }
+            }
+            
             // 3. Проверяем что partner_user_id ещё не заполнен
             if foundPair.partnerUserId != nil {
                 throw NSError(domain: "PairViewModel", code: -1,
@@ -107,7 +129,8 @@ final class PairViewModel: ObservableObject {
             let updatedPair = try await PairService.shared.joinPair(
                 pairId: foundPair.id,
                 partnerUserId: appUser.id,
-                partnerDeviceId: deviceId
+                partnerDeviceId: deviceId,
+                partnerRole: role
             )
             self.pair = updatedPair
             print("   ✅ Step 3 OK: партнёр добавлен")
