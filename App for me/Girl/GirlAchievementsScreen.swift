@@ -5,47 +5,51 @@ struct GirlAchievementsScreen: View {
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var pairSession: PairSession
-
-    private var deviceId: String {
-        UserDefaults.standard.string(forKey: "deviceId") ?? ""
-    }
-
     @StateObject private var vm: GirlAchievementsViewModel
+    @State private var selectedAchievement: AchievementDTO? = nil
 
     init() {
         let did = UserDefaults.standard.string(forKey: "deviceId") ?? ""
         self._vm = StateObject(wrappedValue: GirlAchievementsViewModel(deviceId: did))
     }
 
+    private func daysWord(_ n: Int) -> String {
+        let mod10 = n % 10
+        let mod100 = n % 100
+        if mod100 >= 11 && mod100 <= 19 {
+            return "дней"
+        }
+        if mod10 == 1 { return "день" }
+        if mod10 == 2 || mod10 == 3 || mod10 == 4 { return "дня" }
+        return "дней"
+    }
+
+    private var daysTogetherText: String {
+        let days = vm.daysTogether
+        let word = daysWord(days)
+        return "Мы вместе уже \(days) \(word) 💕"
+    }
+
     var body: some View {
         NavigationView {
-            Group {
-                if vm.isLoading && vm.achievements.isEmpty {
-                    loadingView
-                } else if let err = vm.errorMessage {
-                    errorView(err)
-                } else if vm.achievements.isEmpty {
-                    emptyView
-                } else {
-                    achievementsList
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    headerView
+                    contentView
                 }
             }
-            .navigationTitle("Достижения")
-            .navigationBarTitleDisplayMode(.large)
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "chevron.left")
-                            Text("Назад")
-                        }
-                    }
+                    Text("🏆 Достижения")
+                        .font(.system(size: 16, weight: .semibold))
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    if vm.isLoading {
-                        ProgressView()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.secondary)
                     }
                 }
             }
@@ -53,344 +57,348 @@ struct GirlAchievementsScreen: View {
         .task { await vm.load() }
     }
 
-    // MARK: - Список достижений
-
-    private var achievementsList: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-
-                // Общий прогресс наверху
-                overallProgressHeader
-                    .padding()
-
-                // Список достижений
-                LazyVStack(spacing: 12) {
-                    ForEach(vm.achievements) { ach in
-                        GirlAchievementCard(
-                            achievement: ach,
-                            daysTogether: vm.daysTogether,
-                            photos: vm.photos.filter { $0.deviceId == ach.deviceId },
-                            publicURL: { path in
-                                SupabaseClient.shared.publicURLForAchievementImage(path: path)
-                            }
-                        )
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
-            }
+    private var headerView: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Наши достижения 🏆")
+                .font(.system(size: 22, weight: .bold))
+            Text(daysTogetherText)
+                .font(.system(size: 14))
+                .foregroundColor(.secondary)
         }
-        .background(
-            LinearGradient(
-                colors: [Color.pink.opacity(0.06), Color.purple.opacity(0.04), Color(.systemGroupedBackground)],
-                startPoint: .top, endPoint: .bottom
-            )
-            .ignoresSafeArea()
-        )
-        .refreshable { await vm.load() }
+        .padding(.horizontal)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
-    // MARK: - Общий прогресс
-
-    private var overallProgressHeader: some View {
-        VStack(spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Открыто достижений")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(vm.unlockedCount)")
-                            .font(.system(size: 34, weight: .bold, design: .rounded))
-                            .foregroundColor(.pink)
-                        Text("из \(vm.achievements.count)")
-                            .font(.title3)
-                            .foregroundColor(.secondary)
-                    }
-                }
-                Spacer()
-                ZStack {
-                    Circle()
-                        .stroke(Color.pink.opacity(0.2), lineWidth: 6)
-                        .frame(width: 64, height: 64)
-                    Circle()
-                        .trim(from: 0, to: vm.overallProgress)
-                        .stroke(
-                            LinearGradient(colors: [.pink, .purple], startPoint: .topLeading, endPoint: .bottomTrailing),
-                            style: StrokeStyle(lineWidth: 6, lineCap: .round)
-                        )
-                        .frame(width: 64, height: 64)
-                        .rotationEffect(.degrees(-90))
-                        .animation(.spring(response: 0.8), value: vm.overallProgress)
-                    Text("\(Int(vm.overallProgress * 100))%")
-                        .font(.caption)
-                        .fontWeight(.bold)
-                }
-            }
-
-            // Дни вместе
-            HStack(spacing: 6) {
-                Image(systemName: "calendar.heart.fill")
-                    .foregroundColor(.pink)
-                Text("Мы вместе \(vm.daysTogether) \(daysWord(vm.daysTogether))")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                Spacer()
-            }
+    @ViewBuilder
+    private var contentView: some View {
+        if vm.isLoading && vm.achievements.isEmpty {
+            loadingView
+        } else if vm.achievements.isEmpty {
+            emptyView
+        } else {
+            achievementsListView
         }
-        .padding(20)
-        .background(.ultraThinMaterial)
-        .cornerRadius(20)
-        .shadow(color: .pink.opacity(0.08), radius: 8, x: 0, y: 3)
     }
-
-    // MARK: - Состояния
 
     private var loadingView: some View {
-        VStack(spacing: 16) {
-            ProgressView()
-                .scaleEffect(1.3)
+        VStack(spacing: 12) {
+            ProgressView().scaleEffect(1.2)
             Text("Загружаем достижения…")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func errorView(_ message: String) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 48))
-                .foregroundColor(.orange)
-            Text("Ошибка загрузки")
-                .font(.headline)
-            Text(message)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 40)
-            Button("Повторить") {
-                Task { await vm.load() }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.pink)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
     }
 
     private var emptyView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "rosette")
-                .font(.system(size: 60))
-                .foregroundColor(.pink.opacity(0.5))
-            Text("Достижений пока нет")
-                .font(.headline)
+        VStack(spacing: 12) {
+            Text("🏆").font(.system(size: 48))
+            Text("Достижений пока нет").font(.headline)
             Text("Они появятся здесь, когда будут добавлены")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
     }
 
-    private func daysWord(_ n: Int) -> String {
-        let mod10 = n % 10, mod100 = n % 100
-        if mod100 >= 11 && mod100 <= 19 { return "дней" }
-        switch mod10 {
-        case 1: return "день"
-        case 2, 3, 4: return "дня"
-        default: return "дней"
+    private var achievementsListView: some View {
+        VStack(spacing: 12) {
+            ForEach(vm.achievements) { ach in
+                GirlAchievementRow(
+                    achievement: ach,
+                    daysTogether: vm.daysTogether,
+                    photos: vm.photos.filter { ach.photoPaths.contains($0.path) },
+                    publicURL: { SupabaseClient.shared.publicURLForAchievementImage(path: $0) }
+                )
+            }
         }
+        .padding(.horizontal)
+        .padding(.bottom, 24)
     }
 }
 
-// MARK: - Карточка достижения
+// MARK: - Строка достижения
 
-struct GirlAchievementCard: View {
-
+struct GirlAchievementRow: View {
     let achievement: AchievementDTO
     let daysTogether: Int
     let photos: [AchievementPhotoDTO]
     let publicURL: (String) -> URL?
 
-    @State private var isExpanded = false
+    @State private var showDetail = false
 
-    private var isUnlocked: Bool {
-        daysTogether >= achievement.unlockDays
-    }
-
-    private var progress: Double {
-        guard achievement.unlockDays > 0 else { return 1.0 }
-        return min(Double(daysTogether) / Double(achievement.unlockDays), 1.0)
-    }
-
-    private var daysLeft: Int {
-        max(achievement.unlockDays - daysTogether, 0)
-    }
+    private var isUnlocked: Bool { daysTogether >= achievement.unlockDays }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        Button {
+            if isUnlocked { showDetail = true }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
 
-            // Заголовок карточки
-            Button {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                    isExpanded.toggle()
-                }
-            } label: {
-                HStack(spacing: 14) {
+                Text(achievement.title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.primary)
 
-                    // Иконка статуса
-                    ZStack {
-                        Circle()
-                            .fill(isUnlocked
-                                ? LinearGradient(colors: [.pink, .purple], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                : LinearGradient(colors: [Color(.systemGray4), Color(.systemGray5)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                            )
-                            .frame(width: 48, height: 48)
-                        Image(systemName: isUnlocked ? "star.fill" : "lock.fill")
-                            .font(.system(size: 20))
-                            .foregroundColor(.white)
-                    }
-
-                    // Название и прогресс
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(achievement.title)
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                            if isUnlocked {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                    .font(.caption)
-                            }
-                        }
-
-                        if isUnlocked {
-                            Text("Открыто! 🎉")
-                                .font(.caption)
-                                .foregroundColor(.green)
-                        } else {
-                            Text("Осталось \(daysLeft) \(daysWordShort(daysLeft))")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-
-                        // Мини прогресс бар
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                RoundedRectangle(cornerRadius: 4)
-                                    .fill(Color(.systemGray5))
-                                    .frame(height: 5)
-                                RoundedRectangle(cornerRadius: 4)
-                                    .fill(
-                                        isUnlocked
-                                            ? LinearGradient(colors: [.green, .mint], startPoint: .leading, endPoint: .trailing)
-                                            : LinearGradient(colors: [.pink, .purple], startPoint: .leading, endPoint: .trailing)
-                                    )
-                                    .frame(width: max(geo.size.width * progress, 5), height: 5)
-                                    .animation(.spring(response: 0.6), value: progress)
-                            }
-                        }
-                        .frame(height: 5)
-                    }
-
-                    Spacer()
-
-                    // Количество дней и стрелка
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("\(achievement.unlockDays)")
-                            .font(.headline)
-                            .fontWeight(.bold)
-                            .foregroundColor(isUnlocked ? .green : .secondary)
-                        Text("дней")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                    }
-
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption)
+                if let desc = achievement.description, !desc.isEmpty {
+                    Text(desc)
+                        .font(.system(size: 14))
                         .foregroundColor(.secondary)
-                        .animation(.spring(), value: isExpanded)
+                        .lineLimit(2)
                 }
-                .padding(16)
+
+                HStack(spacing: 6) {
+                    if isUnlocked {
+                        Text("Открыто ✅")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.green)
+                        Text("•")
+                            .foregroundColor(.secondary)
+                        Text("Нажми, чтобы посмотреть")
+                            .font(.system(size: 13))
+                            .foregroundColor(.green)
+                    } else {
+                        Text("🔒 Откроется через \(achievement.unlockDays - daysTogether) дн.")
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                    }
+                }
             }
-            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color(.secondarySystemGroupedBackground))
+            .cornerRadius(16)
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $showDetail) {
+            GirlAchievementDetailScreen(
+                achievement: achievement,
+                photos: photos,
+                publicURL: publicURL
+            )
+            .presentationBackground(.clear)
+            .presentationDetents([.large])
+        }
+    }
+}
 
-            // Раскрытая часть
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 12) {
-                    Divider()
-                        .padding(.horizontal, 16)
+// MARK: - Детальный экран достижения
 
-                    // Описание
-                    if let desc = achievement.description, !desc.isEmpty {
-                        Text(desc)
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 16)
+struct GirlAchievementDetailScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    let achievement: AchievementDTO
+    let photos: [AchievementPhotoDTO]
+    let publicURL: (String) -> URL?
+
+    @State private var currentIndex: Int = 0
+
+    private var allPaths: [String] { achievement.photoPaths }
+    private var total: Int { allPaths.count }
+
+    // Бесконечный свайп — дублируем массив
+    private var infinitePaths: [String] {
+        guard total > 1 else { return allPaths }
+        return allPaths + allPaths + allPaths
+    }
+    private var infiniteStartIndex: Int { total }
+
+    var body: some View {
+        ZStack {
+            // Затемнённый фон
+            Color.black.opacity(0.6)
+                .ignoresSafeArea()
+                .onTapGesture { dismiss() }
+
+            // Карточка по центру
+            VStack(spacing: 0) {
+                // Навбар
+                HStack {
+                    Text(achievement.title)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(.primary)
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Text("Закрыть")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(Color(red: 0.55, green: 0.35, blue: 1.0))
                     }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+                .padding(.bottom, 12)
 
-                    // Прогресс детальный
-                    HStack {
-                        Text("\(daysTogether) из \(achievement.unlockDays) дней")
-                            .font(.caption)
+                if total == 0 {
+                    VStack(spacing: 12) {
+                        Text("🌟").font(.system(size: 48))
+                        Text("Фото ещё не добавлены")
+                            .font(.headline)
                             .foregroundColor(.secondary)
-                        Spacer()
-                        Text("\(Int(progress * 100))%")
-                            .font(.caption)
-                            .fontWeight(.semibold)
-                            .foregroundColor(isUnlocked ? .green : .pink)
+                        if let desc = achievement.description, !desc.isEmpty {
+                            Text(desc)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                } else {
+                    // Бесконечный свайп
+                    InfinitePhotoCarousel(
+                        paths: allPaths,
+                        publicURL: publicURL,
+                        currentIndex: $currentIndex
+                    )
+                    .frame(height: UIScreen.main.bounds.width * 0.85)
                     .padding(.horizontal, 16)
 
-                    // Фотографии достижения
-                    if !achievement.photoPaths.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
-                                ForEach(achievement.photoPaths, id: \.self) { path in
-                                    AchievementPhotoThumb(
-                                        path: path,
-                                        publicURL: publicURL
-                                    )
+                    // Описание + точки + счётчик
+                    VStack(spacing: 10) {
+                        if let desc = achievement.description, !desc.isEmpty {
+                            Text(desc)
+                                .font(.system(size: 15))
+                                .foregroundColor(.primary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                        }
+
+                        if total > 1 {
+                            HStack(spacing: 7) {
+                                ForEach(0..<total, id: \.self) { i in
+                                    Circle()
+                                        .fill(i == currentIndex
+                                              ? Color(red: 0.95, green: 0.3, blue: 0.5)
+                                              : Color(.systemGray4))
+                                        .frame(
+                                            width: i == currentIndex ? 9 : 7,
+                                            height: i == currentIndex ? 9 : 7
+                                        )
+                                        .animation(.easeInOut(duration: 0.2), value: currentIndex)
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 4)
+
+                            HStack {
+                                Button {
+                                    currentIndex = (currentIndex - 1 + total) % total
+                                } label: {
+                                    Text("‹ Предыдущее")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(Color(red: 0.55, green: 0.35, blue: 1.0))
+                                }
+
+                                Spacer()
+
+                                Text("\(currentIndex + 1) / \(total)")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(.secondary)
+
+                                Spacer()
+
+                                Button {
+                                    currentIndex = (currentIndex + 1) % total
+                                } label: {
+                                    Text("Следующее ›")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(Color(red: 0.55, green: 0.35, blue: 1.0))
+                                }
+                            }
+                            .padding(.horizontal, 28)
                         }
                     }
-
-                    Spacer(minLength: 12)
+                    .padding(.top, 14)
+                    .padding(.bottom, 20)
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            .background(Color(.secondarySystemGroupedBackground))
+            .cornerRadius(24)
+            .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
+            .padding(.horizontal, 12)
+            .frame(maxHeight: UIScreen.main.bounds.height * 0.75)
+        }
+    }
+}
+
+// MARK: - Бесконечная карусель
+
+private struct InfinitePhotoCarousel: View {
+    let paths: [String]
+    let publicURL: (String) -> URL?
+    @Binding var currentIndex: Int
+
+    private var total: Int { paths.count }
+
+    // Тройной массив для иллюзии бесконечности
+    private var extendedPaths: [String] { paths + paths + paths }
+    @State private var innerIndex: Int = 0
+
+    var body: some View {
+        TabView(selection: $innerIndex) {
+            ForEach(Array(extendedPaths.enumerated()), id: \.offset) { idx, path in
+                PhotoSlide(url: publicURL(path))
+                    .tag(idx)
             }
         }
-        .background(.background)
-        .cornerRadius(20)
-        .shadow(
-            color: isUnlocked ? Color.green.opacity(0.12) : Color.black.opacity(0.06),
-            radius: 8, x: 0, y: 3
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(
-                    isUnlocked
-                        ? LinearGradient(colors: [.green.opacity(0.4), .mint.opacity(0.3)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                        : LinearGradient(colors: [Color.clear, Color.clear], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1.5
-                )
-        )
-    }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .onAppear {
+            innerIndex = total // Стартуем с середины
+        }
+        .onChange(of: innerIndex) { newVal in
+            // Обновляем реальный индекс
+            currentIndex = newVal % total
 
-    private func daysWordShort(_ n: Int) -> String {
-        let mod10 = n % 10, mod100 = n % 100
-        if mod100 >= 11 && mod100 <= 19 { return "дн." }
-        switch mod10 {
-        case 1: return "день"
-        case 2, 3, 4: return "дня"
-        default: return "дней"
+            // Прыгаем в середину без анимации для бесконечности
+            if newVal < total {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    innerIndex = newVal + total
+                }
+            } else if newVal >= total * 2 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    innerIndex = newVal - total
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Слайд фото
+
+private struct PhotoSlide: View {
+    let url: URL?
+
+    var body: some View {
+        GeometryReader { geo in
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .cornerRadius(20)
+                case .failure:
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(Color(.systemGray5))
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .overlay(
+                            Image(systemName: "photo")
+                                .font(.system(size: 40))
+                                .foregroundColor(.secondary)
+                        )
+                case .empty:
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(Color(.systemGray6))
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .overlay(ProgressView())
+                @unknown default:
+                    EmptyView()
+                }
+            }
         }
     }
 }
@@ -408,24 +416,17 @@ struct AchievementPhotoThumb: View {
         AsyncImage(url: url) { phase in
             switch phase {
             case .success(let image):
-                image
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 80, height: 80)
-                    .clipped()
-                    .cornerRadius(12)
+                image.resizable().scaledToFill()
+                    .frame(width: 80, height: 80).clipped().cornerRadius(12)
             case .failure:
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(.systemGray5))
+                RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray5))
                     .frame(width: 80, height: 80)
                     .overlay(Image(systemName: "photo").foregroundColor(.secondary))
             case .empty:
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(.systemGray6))
+                RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6))
                     .frame(width: 80, height: 80)
                     .overlay(ProgressView().scaleEffect(0.7))
-            @unknown default:
-                EmptyView()
+            @unknown default: EmptyView()
             }
         }
     }
@@ -449,14 +450,9 @@ final class GirlAchievementsViewModel: ObservableObject {
 
     private let deviceId: String
 
-    init(deviceId: String) {
-        self.deviceId = deviceId
-    }
+    init(deviceId: String) { self.deviceId = deviceId }
 
-    var unlockedCount: Int {
-        achievements.filter { daysTogether >= $0.unlockDays }.count
-    }
-
+    var unlockedCount: Int { achievements.filter { daysTogether >= $0.unlockDays }.count }
     var overallProgress: Double {
         guard !achievements.isEmpty else { return 0 }
         return Double(unlockedCount) / Double(achievements.count)
@@ -466,10 +462,8 @@ final class GirlAchievementsViewModel: ObservableObject {
     func load() async {
         isLoading = true
         errorMessage = nil
-        print("🏆 GirlAchievementsViewModel.load: deviceId=\(deviceId)")
 
         do {
-            // Загружаем достижения, фото и события параллельно
             async let achTask = SupabaseClient.shared.fetchAchievements(for: deviceId)
             async let photosTask = SupabaseClient.shared.fetchAchievementPhotos(for: deviceId)
             async let eventsTask = SupabaseClient.shared.fetchEvents(limit: 200)
@@ -479,18 +473,13 @@ final class GirlAchievementsViewModel: ObservableObject {
             achievements = loaded.filter { $0.enabled }.sorted { $0.unlockDays < $1.unlockDays }
             photos = loadedPhotos
 
-            // Вычисляем дни вместе
             let deviceEvents = events.filter { $0.deviceId == deviceId }
             if let oldest = deviceEvents.last {
                 let ts = parseDate(oldest.createdAt) ?? Date()
-                let days = Calendar.current.dateComponents([.day], from: ts, to: Date()).day ?? 0
-                daysTogether = max(days, 0)
+                daysTogether = max(Calendar.current.dateComponents([.day], from: ts, to: Date()).day ?? 0, 0)
             }
-
-            print("🏆 загружено: \(achievements.count) достижений, daysTogether=\(daysTogether)")
         } catch {
             errorMessage = error.localizedDescription
-            print("❌ GirlAchievementsViewModel.load error: \(error)")
         }
 
         isLoading = false
@@ -507,10 +496,7 @@ final class GirlAchievementsViewModel: ObservableObject {
         ]
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        for fmt in formats {
-            f.dateFormat = fmt
-            if let d = f.date(from: string) { return d }
-        }
+        for fmt in formats { f.dateFormat = fmt; if let d = f.date(from: string) { return d } }
         return nil
     }
 }
