@@ -17,6 +17,20 @@ struct MailScreen: View {
     private var myUserId: String? { pairSession.userId }
     private var partnerUserId: String? { pairSession.partnerUserId }
     private var isPairActive: Bool { pairSession.isPairComplete }
+    @Environment(\.colorScheme) var colorScheme
+
+    private var isGirl: Bool { pairSession.selectedGender == "girl" }
+    private var accentColor: Color {
+        isGirl ? Color(red: 0.55, green: 0.35, blue: 1.0) : .blue
+    }
+    private var bgColor: Color {
+        if isGirl {
+            return colorScheme == .dark
+                ? Color(red: 0.12, green: 0.08, blue: 0.18)
+                : Color(red: 1.0, green: 0.94, blue: 0.97)
+        }
+        return Color(.systemGroupedBackground)
+    }
 
     var body: some View {
         NavigationView {
@@ -27,6 +41,7 @@ struct MailScreen: View {
                     mailListView
                 }
             }
+            .background(bgColor.ignoresSafeArea())
             .navigationTitle("Почта")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -34,6 +49,7 @@ struct MailScreen: View {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button { showCompose = true } label: {
                             Image(systemName: "square.and.pencil")
+                                .foregroundColor(accentColor)
                         }
                     }
                 }
@@ -43,10 +59,12 @@ struct MailScreen: View {
                     receiverUserId: partnerUserId ?? "",
                     senderUserId: myUserId ?? "",
                     pairId: pairId ?? "",
+                    accentColor: accentColor,
                     onSent: { Task { await loadMessages() } }
                 )
             }
         }
+        .tint(accentColor)
         .onAppear {
             Task {
                 // Всегда подгружаем актуальные данные пары из БД
@@ -77,7 +95,7 @@ struct MailScreen: View {
             } label: {
                 Label("Обновить", systemImage: "arrow.clockwise")
                     .padding(.horizontal, 24).padding(.vertical, 10)
-                    .background(Color.accentColor)
+                    .background(accentColor)
                     .foregroundColor(.white)
                     .cornerRadius(10)
             }
@@ -87,55 +105,89 @@ struct MailScreen: View {
     }
 
     private var mailListView: some View {
-        VStack(spacing: 0) {
-            if let err = errorMessage {
-                Text("⚠️ \(err)")
-                    .font(.caption).foregroundColor(.orange)
-                    .padding(.horizontal).padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.08))
-            }
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                // Ошибка
+                if let err = errorMessage {
+                    Text("⚠️ \(err)")
+                        .font(.caption).foregroundColor(.orange)
+                        .padding(.horizontal).padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.08))
+                }
 
-            Picker("", selection: $selectedTab) {
-                Text("Входящие").tag(0)
-                Text("Исходящие").tag(1)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal).padding(.vertical, 8)
+                // Сегмент
+                Picker("", selection: $selectedTab) {
+                    Text("Входящие").tag(0)
+                    Text("Исходящие").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
 
-            if isLoading && inbox.isEmpty && sent.isEmpty {
-                Spacer(); ProgressView("Загрузка…"); Spacer()
-            } else {
-                let items = selectedTab == 0 ? inbox : sent
-                if items.isEmpty {
+                // Список
+                if isLoading && inbox.isEmpty && sent.isEmpty {
                     Spacer()
-                    VStack(spacing: 12) {
-                        Image(systemName: selectedTab == 0 ? "tray" : "paperplane")
-                            .font(.system(size: 40)).foregroundColor(.secondary)
-                        Text(selectedTab == 0 ? "Входящих писем нет" : "Отправленных нет")
-                            .foregroundColor(.secondary)
-                    }
+                    ProgressView("Загрузка…")
                     Spacer()
                 } else {
-                    List {
-                        ForEach(items) { message in
-                            NavigationLink {
-                                MailDetailScreen(
-                                    message: message,
-                                    isIncoming: selectedTab == 0,
-                                    onRead: { markLocallyRead(id: message.id) }
-                                )
-                            } label: {
-                                MailRowView(message: message, isIncoming: selectedTab == 0)
+                    let items = selectedTab == 0 ? inbox : sent
+                    if items.isEmpty {
+                        Spacer()
+                        VStack(spacing: 12) {
+                            Text(selectedTab == 0 ? "💌" : "📤")
+                                .font(.system(size: 48))
+                            Text(selectedTab == 0 ? "Входящих писем нет" : "Отправленных нет")
+                                .foregroundColor(.secondary)
+                                .font(.subheadline)
+                        }
+                        Spacer()
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(items) { message in
+                                    NavigationLink {
+                                        MailDetailScreen(
+                                            message: message,
+                                            isIncoming: selectedTab == 0,
+                                            onRead: { markLocallyRead(id: message.id) }
+                                        )
+                                    } label: {
+                                        MailRowView(message: message, isIncoming: selectedTab == 0)
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 5)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button(role: .destructive) {
+                                            deleteMessage(message: message, fromInbox: selectedTab == 0)
+                                        } label: {
+                                            Label("Удалить", systemImage: "trash")
+                                        }
+                                    }
+                                }
                             }
+                            .padding(.bottom, 90) // отступ под кнопку
                         }
-                        .onDelete { offsets in
-                            deleteMessages(offsets: offsets, fromInbox: selectedTab == 0)
-                        }
+                        .refreshable { await loadMessages() }
                     }
-                    .listStyle(.plain)
                 }
             }
+
+            // Кнопка "+ Новое письмо" снизу
+            Button {
+                showCompose = true
+            } label: {
+                Text("+ Новое письмо")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(accentColor)
+                    .cornerRadius(16)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
         }
         .onChange(of: selectedTab) { Task { await loadMessages() } }
     }
@@ -207,20 +259,16 @@ struct MailScreen: View {
         }
     }
 
-    private func deleteMessages(offsets: IndexSet, fromInbox: Bool) {
+    private func deleteMessage(message: PairMailDTO, fromInbox: Bool) {
         guard let myUserId else { return }
-        let items = fromInbox ? inbox : sent
-        for index in offsets {
-            let msg = items[index]
-            let isSender = msg.senderUserId == myUserId
-            Task {
-                do {
-                    try await SupabaseClient.shared.deleteMailForMe(
-                        messageId: msg.id, myUserId: myUserId, isSender: isSender)
-                    await loadMessages()
-                } catch {
-                    errorMessage = error.localizedDescription
-                }
+        let isSender = message.senderUserId == myUserId
+        Task {
+            do {
+                try await SupabaseClient.shared.deleteMailForMe(
+                    messageId: message.id, myUserId: myUserId, isSender: isSender)
+                await loadMessages()
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }
@@ -250,24 +298,77 @@ struct MailScreen: View {
 struct MailRowView: View {
     let message: PairMailDTO
     let isIncoming: Bool
+    @EnvironmentObject var pairSession: PairSession
+    @Environment(\.colorScheme) var colorScheme
 
     private var isUnread: Bool { isIncoming && message.readAt == nil }
+    private var isGirl: Bool { pairSession.selectedGender == "girl" }
+    private var accentColor: Color {
+        isGirl ? Color(red: 0.55, green: 0.35, blue: 1.0) : .blue
+    }
+    private var cardColor: Color {
+        if isGirl {
+            return colorScheme == .dark
+                ? Color(red: 0.18, green: 0.12, blue: 0.26)
+                : Color(red: 1.0, green: 0.97, blue: 0.99)
+        }
+        return Color(.secondarySystemGroupedBackground)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(message.subject?.isEmpty == false ? message.subject! : "Без темы")
-                    .font(isUnread ? .headline : .subheadline)
-                    .fontWeight(isUnread ? .bold : .regular)
-                    .lineLimit(1)
-                Spacer()
-                Text(timeString(message.createdAt))
-                    .font(.caption).foregroundColor(.secondary)
+        HStack(spacing: 14) {
+            // Иконка
+            ZStack {
+                Circle()
+                    .fill(accentColor.opacity(0.15))
+                    .frame(width: 46, height: 46)
+                Text(isIncoming ? "💌" : "📤")
+                    .font(.system(size: 22))
             }
-            Text(message.body)
-                .font(.caption).foregroundColor(.secondary).lineLimit(2)
+
+            // Контент
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(message.subject?.isEmpty == false ? message.subject! : "Без темы")
+                        .font(.system(size: 15, weight: isUnread ? .bold : .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(timeString(message.createdAt))
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                }
+                Text(message.body)
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+
+            // Стрелка + индикатор
+            VStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(accentColor.opacity(0.7))
+                if isUnread {
+                    Circle()
+                        .fill(accentColor)
+                        .frame(width: 8, height: 8)
+                }
+            }
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(cardColor)
+        .cornerRadius(16)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.3 : 0.06), radius: 8, x: 0, y: 3)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(isUnread ? accentColor.opacity(0.4) : Color.clear, lineWidth: 1.5)
+        )
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
     }
 
     private func timeString(_ date: Date?) -> String {
@@ -289,6 +390,17 @@ struct MailDetailScreen: View {
     let isIncoming: Bool
     let onRead: () -> Void
 
+    @EnvironmentObject var pairSession: PairSession
+    @Environment(\.colorScheme) var colorScheme
+
+    private var isGirl: Bool { pairSession.selectedGender == "girl" }
+    private var accentColor: Color { isGirl ? Color(red: 0.55, green: 0.35, blue: 1.0) : .blue }
+    private var bgColor: Color {
+        isGirl
+            ? (colorScheme == .dark ? Color(red: 0.12, green: 0.08, blue: 0.18) : Color(red: 1.0, green: 0.94, blue: 0.97))
+            : Color(.systemGroupedBackground)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -304,7 +416,9 @@ struct MailDetailScreen: View {
             }
             .padding()
         }
+        .background(bgColor.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .tint(accentColor)
         .onAppear {
             if isIncoming && message.readAt == nil {
                 onRead()
@@ -327,13 +441,23 @@ struct ComposeMailView: View {
     let receiverUserId: String
     let senderUserId: String
     let pairId: String
+    let accentColor: Color
     let onSent: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) var colorScheme
+    @EnvironmentObject var pairSession: PairSession
     @State private var subject = ""
     @State private var messageText = ""
     @State private var isSending = false
     @State private var sendError: String?
+
+    private var isGirl: Bool { pairSession.selectedGender == "girl" }
+    private var bgColor: Color {
+        isGirl
+            ? (colorScheme == .dark ? Color(red: 0.12, green: 0.08, blue: 0.18) : Color(red: 1.0, green: 0.94, blue: 0.97))
+            : Color(.systemGroupedBackground)
+    }
 
     var body: some View {
         NavigationView {
@@ -351,8 +475,11 @@ struct ComposeMailView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(bgColor.ignoresSafeArea())
             .navigationTitle("Новое письмо")
             .navigationBarTitleDisplayMode(.inline)
+            .tint(accentColor)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Отменить") { dismiss() }

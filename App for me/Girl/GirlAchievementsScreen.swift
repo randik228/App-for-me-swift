@@ -7,6 +7,13 @@ struct GirlAchievementsScreen: View {
     @EnvironmentObject var pairSession: PairSession
     @StateObject private var vm: GirlAchievementsViewModel
     @State private var selectedAchievement: AchievementDTO? = nil
+    @Environment(\.colorScheme) var colorScheme
+
+    private var girlBg: Color {
+        colorScheme == .dark
+            ? Color(red: 0.12, green: 0.08, blue: 0.18)
+            : Color(red: 1.0, green: 0.94, blue: 0.97)
+    }
 
     init() {
         let did = UserDefaults.standard.string(forKey: "deviceId") ?? ""
@@ -38,7 +45,7 @@ struct GirlAchievementsScreen: View {
                     contentView
                 }
             }
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .background(girlBg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {

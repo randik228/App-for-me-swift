@@ -3,10 +3,19 @@ import SwiftUI
 struct GirlContentView: View {
 
     @EnvironmentObject var pairSession: PairSession
+    @EnvironmentObject var themeManager: ThemeManager
     @State private var selectedTab: GirlTab = .home
 
     enum GirlTab {
         case home, tasks, shop, mail, settings
+    }
+
+    @Environment(\.colorScheme) var colorScheme
+
+    private var girlBg: Color {
+        colorScheme == .dark
+            ? Color(red: 0.12, green: 0.08, blue: 0.18)
+            : Color(red: 1.0, green: 0.94, blue: 0.97)
     }
 
     var body: some View {
@@ -40,12 +49,14 @@ struct GirlContentView: View {
                 .tag(GirlTab.mail)
 
             GirlSettingsScreen()
+                .environmentObject(themeManager)
                 .tabItem {
                     Image(systemName: "gearshape.fill")
                     Text("Настройки")
                 }
                 .tag(GirlTab.settings)
         }
-        .accentColor(.pink)
+        .tint(Color(red: 0.55, green: 0.35, blue: 1.0))
+        .background(girlBg.ignoresSafeArea())
     }
 }

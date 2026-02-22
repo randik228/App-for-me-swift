@@ -92,6 +92,13 @@ final class GirlShopViewModel: ObservableObject {
 struct GirlShopScreen: View {
 
     @StateObject private var vm: GirlShopViewModel
+    @Environment(\.colorScheme) var colorScheme
+
+    private var girlBg: Color {
+        colorScheme == .dark
+            ? Color(red: 0.12, green: 0.08, blue: 0.18)
+            : Color(red: 1.0, green: 0.94, blue: 0.97)
+    }
 
     init() {
         let did = UserDefaults.standard.string(forKey: "deviceId") ?? ""
@@ -111,6 +118,7 @@ struct GirlShopScreen: View {
             }
             .navigationTitle("Магазин")
             .navigationBarTitleDisplayMode(.large)
+            .background(girlBg.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 4) {
@@ -145,6 +153,7 @@ struct GirlShopScreen: View {
             }
             .padding(.top, 8)
         }
+        .background(girlBg.ignoresSafeArea())
         .refreshable { await vm.load() }
     }
 

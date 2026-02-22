@@ -12,6 +12,7 @@ import UserNotifications
 struct SettingsScreen: View {
 
     @EnvironmentObject var viewModel: EventsViewModel
+    @EnvironmentObject var themeManager: ThemeManager
     @State private var localNames: [String: String] = [:]
 
     var body: some View {
@@ -60,9 +61,27 @@ struct SettingsScreen: View {
                     }
                 }
             }
+
+            Section(header: Text("Оформление")) {
+                ForEach(AppTheme.allCases, id: \.rawValue) { theme in
+                    Button {
+                        themeManager.current = theme
+                    } label: {
+                        HStack {
+                            Label(theme.title, systemImage: theme.icon)
+                                .foregroundColor(.primary)
+                            Spacer()
+                            if themeManager.current == theme {
+                                Image(systemName: "checkmark")
+                                    .foregroundColor(.blue)
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                    }
+                }
+            }
             .navigationTitle("Настройки")
             .onAppear {
-                // инициализируем локальные имена
                 var initial: [String: String] = [:]
                 for id in viewModel.allDeviceIds {
                     initial[id] = viewModel.deviceName(for: id)

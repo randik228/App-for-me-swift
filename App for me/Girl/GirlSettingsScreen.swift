@@ -1,8 +1,15 @@
 import SwiftUI
 
 struct GirlSettingsScreen: View {
-
     @EnvironmentObject var pairSession: PairSession
+    @EnvironmentObject var themeManager: ThemeManager
+    @Environment(\.colorScheme) var colorScheme
+
+    private var girlBg: Color {
+        colorScheme == .dark
+            ? Color(red: 0.12, green: 0.08, blue: 0.18)
+            : Color(red: 1.0, green: 0.94, blue: 0.97)
+    }
 
     var body: some View {
         NavigationView {
@@ -33,13 +40,31 @@ struct GirlSettingsScreen: View {
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }
-
                     HStack {
                         Label("Статус", systemImage: "checkmark.circle")
                         Spacer()
                         Text(pairSession.isPairComplete ? "Подключена ✅" : "Ожидание...")
                             .font(.caption)
                             .foregroundColor(pairSession.isPairComplete ? .green : .orange)
+                    }
+                }
+
+                Section(header: Text("Оформление")) {
+                    ForEach(AppTheme.allCases, id: \.rawValue) { theme in
+                        Button {
+                            themeManager.current = theme
+                        } label: {
+                            HStack {
+                                Label(theme.title, systemImage: theme.icon)
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                if themeManager.current == theme {
+                                    Image(systemName: "checkmark")
+                                        .foregroundColor(.purple)
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -54,6 +79,9 @@ struct GirlSettingsScreen: View {
                 }
             }
             .navigationTitle("Настройки")
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(girlBg.ignoresSafeArea())
         }
     }
 }

@@ -6,48 +6,49 @@ struct LoveControlCenterApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var eventsViewModel = EventsViewModel()
     @StateObject private var pairSession = PairSession()
-    
+    @StateObject private var themeManager = ThemeManager()
+
     @State private var isCheckingPair = true
 
     var body: some Scene {
         WindowGroup {
-            if isCheckingPair {
-                VStack(spacing: 16) {
-                    ProgressView()
-                    Text("Инициализация приложения...")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemBackground))
-                .onAppear {
-                    Task {
-                        await initializeApp()
-                    }
-                }
-            } else if pairSession.isPairComplete {
-                // ТОЛЬКО ПОЛНАЯ ПАРА может видеть основное приложение
-                // Выбираем интерфейс по полу
-                if pairSession.selectedGender == "girl" {
-                    GirlContentView()
-                        .environmentObject(pairSession)
-                } else {
-                    ContentView()
-                        .onAppear {
-                            NotificationsManager.shared.requestAuthorization()
-                        }
-                        .environmentObject(eventsViewModel)
-                        .environmentObject(pairSession)
-                }
+            rootView
+                .preferredColorScheme(themeManager.current.colorScheme)
+                .environmentObject(themeManager)
+        }
+    }
+
+    @ViewBuilder
+    private var rootView: some View {
+        if isCheckingPair {
+            VStack(spacing: 16) {
+                ProgressView()
+                Text("Инициализация приложения...")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemBackground))
+            .onAppear {
+                Task { await initializeApp() }
+            }
+        } else if pairSession.isPairComplete {
+            if pairSession.selectedGender == "girl" {
+                GirlContentView()
+                    .environmentObject(pairSession)
             } else {
-                // Не полная пара - показываем экран регистрации
-                if pairSession.selectedGender.isEmpty {
-                    PairGenderSelectionScreen()
-                        .environmentObject(pairSession)
-                } else {
-                    PairSetupScreen()
-                        .environmentObject(pairSession)
-                }
+                ContentView()
+                    .onAppear { NotificationsManager.shared.requestAuthorization() }
+                    .environmentObject(eventsViewModel)
+                    .environmentObject(pairSession)
+            }
+        } else {
+            if pairSession.selectedGender.isEmpty {
+                PairGenderSelectionScreen()
+                    .environmentObject(pairSession)
+            } else {
+                PairSetupScreen()
+                    .environmentObject(pairSession)
             }
         }
     }

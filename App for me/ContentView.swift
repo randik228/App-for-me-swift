@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
 
     @EnvironmentObject var eventsViewModel: EventsViewModel
+    @EnvironmentObject var themeManager: ThemeManager
 
     var body: some View {
         TabView {
@@ -37,6 +38,7 @@ struct ContentView: View {
                 }
 
             SettingsScreen()
+                .environmentObject(themeManager)
                 .tabItem {
                     Image(systemName: "gearshape.fill")
                     Text("Настройки")

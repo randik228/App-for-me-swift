@@ -74,6 +74,13 @@ final class GirlTasksViewModel: ObservableObject {
 struct GirlTasksScreen: View {
 
     @StateObject private var vm: GirlTasksViewModel
+    @Environment(\.colorScheme) var colorScheme
+
+    private var girlBg: Color {
+        colorScheme == .dark
+            ? Color(red: 0.12, green: 0.08, blue: 0.18)
+            : Color(red: 1.0, green: 0.94, blue: 0.97)
+    }
 
     init() {
         let did = UserDefaults.standard.string(forKey: "deviceId") ?? ""
@@ -95,6 +102,7 @@ struct GirlTasksScreen: View {
             }
             .navigationTitle("Задания")
             .navigationBarTitleDisplayMode(.large)
+            .background(girlBg.ignoresSafeArea())
             .toolbar {
                 if vm.isLoading {
                     ToolbarItem(placement: .navigationBarTrailing) { ProgressView() }
@@ -133,13 +141,7 @@ struct GirlTasksScreen: View {
             }
             .padding(.top, 16)
         }
-        .background(
-            LinearGradient(
-                colors: [Color.pink.opacity(0.05), Color.purple.opacity(0.04), Color(.systemGroupedBackground)],
-                startPoint: .top, endPoint: .bottom
-            )
-            .ignoresSafeArea()
-        )
+        .background(girlBg.ignoresSafeArea())
         .refreshable { await vm.load() }
     }
 
@@ -308,7 +310,7 @@ struct GirlTaskCard: View {
             }
         }
         .padding(16)
-        .background(.background)
+        .background(Color(.secondarySystemGroupedBackground))
         .cornerRadius(20)
         .shadow(color: statusColor.opacity(0.1), radius: 8, x: 0, y: 3)
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(statusColor.opacity(0.2), lineWidth: 1))

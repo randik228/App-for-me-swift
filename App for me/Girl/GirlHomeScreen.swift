@@ -4,6 +4,13 @@ struct GirlHomeScreen: View {
     @Binding var selectedTab: GirlContentView.GirlTab
     @EnvironmentObject var pairSession: PairSession
     @StateObject private var vm: GirlHomeViewModel
+    @Environment(\.colorScheme) var colorScheme
+
+    private var girlBg: Color {
+        colorScheme == .dark
+            ? Color(red: 0.12, green: 0.08, blue: 0.18)
+            : Color(red: 1.0, green: 0.94, blue: 0.97)
+    }
 
     init(selectedTab: Binding<GirlContentView.GirlTab>) {
         self._selectedTab = selectedTab
@@ -17,7 +24,7 @@ struct GirlHomeScreen: View {
                 // Зафиксированный заголовок
                 DaysTogetherHeader(days: vm.daysTogether)
                     .padding(.top, 8)
-                    .background(Color(.systemGroupedBackground))
+                    .background(girlBg)
 
                 Divider().opacity(0.3)
 
@@ -40,7 +47,7 @@ struct GirlHomeScreen: View {
                 }
                 .refreshable { await vm.load() }
             }
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .background(girlBg.ignoresSafeArea())
             .navigationBarHidden(true)
         }
         .task { await vm.load() }
