@@ -71,10 +71,17 @@ class PairService {
         }
         
         // СНАЧАЛА пробуем получить пользователя по device_id
-        // Потому что device_id UNIQUE и привязан к устройству
         print("   Проверяем пользователя по device_id...")
         if let existingUser = try await fetchAppUserByDeviceId(deviceId: deviceId) {
-            print("   ✅ Пользователь уже существует (device_id найден)")
+            // Если роль изменилась — обновляем её в БД
+            if existingUser.role != role {
+                print("   🔄 Роль изменилась (\(existingUser.role ?? "nil") → \(role)), обновляем...")
+                if let updated = try await updateAppUserRole(userId: existingUser.id, role: role) {
+                    print("   ✅ Роль обновлена: \(updated.role ?? "nil")")
+                    return updated
+                }
+            }
+            print("   ✅ Пользователь уже существует (device_id найден), role=\(existingUser.role ?? "nil")")
             return existingUser
         }
         
@@ -148,6 +155,27 @@ class PairService {
         }
     }
     
+    /// Обновить роль пользователя по userId
+    private func updateAppUserRole(userId: String, role: String) async throws -> AppUserDTO? {
+        var comps = URLComponents(
+            url: SUPABASE_URL.appendingPathComponent("rest/v1/app_users"),
+            resolvingAgainstBaseURL: false
+        )!
+        comps.queryItems = [URLQueryItem(name: "id", value: "eq.\(userId)")]
+        var request = URLRequest(url: comps.url!)
+        request.httpMethod = "PATCH"
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["role": role])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+        request.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        request.timeoutInterval = 10
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        let users = try? jsonDecoder.decode([AppUserDTO].self, from: data)
+        return users?.first
+    }
+
     /// Получить пользователя по device_id
     private func fetchAppUserByDeviceId(deviceId: String) async throws -> AppUserDTO? {
         print("🔗 PairService.fetchAppUserByDeviceId: deviceId=\(deviceId)")
@@ -173,12 +201,11 @@ class PairService {
         
         guard let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode) else {
-            let responseBody = String(data: data, encoding: .utf8) ?? ""
-            print("❌ fetchAppUserByDeviceId HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+            let errBody = String(data: data, encoding: .utf8) ?? ""
+            print("❌ fetchAppUserByDeviceId HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0): \(errBody)")
             return nil
         }
         
-        let responseBody = String(data: data, encoding: .utf8) ?? ""
         print("📥 fetchAppUserByDeviceId: HTTP 200")
         
         do {
@@ -193,7 +220,6 @@ class PairService {
         } catch let decodingError as DecodingError {
             print("❌ DECODING ERROR in fetchAppUserByDeviceId:")
             print("   Error: \(decodingError)")
-            print("   Response: \(responseBody)")
             return nil
         }
     }
@@ -227,7 +253,7 @@ class PairService {
             return nil
         }
         
-        let responseBody = String(data: data, encoding: .utf8) ?? ""
+        let _ = String(data: data, encoding: .utf8) ?? ""
         print("📥 fetchAppUserById: HTTP 200")
         
         do {

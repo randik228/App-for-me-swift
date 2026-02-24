@@ -110,7 +110,7 @@ final class AchievementsViewModel: ObservableObject {
             // Создаём миниатюру (200x200) для быстрого предпросмотра
             let thumbnailFileName = "thumb_" + fileName
             let thumbnailData = createThumbnail(from: data, size: CGSize(width: 200, height: 200))
-            let thumbnailPath = try await SupabaseClient.shared.uploadAchievementImage(
+            _ = try await SupabaseClient.shared.uploadAchievementImage(
                 data: thumbnailData,
                 fileName: thumbnailFileName,
                 deviceId: deviceId

@@ -3,7 +3,10 @@ import SwiftUI
 struct GirlSettingsScreen: View {
     @EnvironmentObject var pairSession: PairSession
     @EnvironmentObject var themeManager: ThemeManager
+    @EnvironmentObject var pairState: PairStateManager
     @Environment(\.colorScheme) var colorScheme
+    @State private var showProfile = false
+    @State private var copiedCode = false
 
     private var girlBg: Color {
         colorScheme == .dark
@@ -14,6 +17,7 @@ struct GirlSettingsScreen: View {
     var body: some View {
         NavigationView {
             List {
+                // Заголовок
                 Section {
                     HStack(spacing: 14) {
                         Image(systemName: "heart.circle.fill")
@@ -31,29 +35,72 @@ struct GirlSettingsScreen: View {
                     .padding(.vertical, 6)
                 }
 
-                Section(header: Text("Пара")) {
-                    HStack {
-                        Label("ID пары", systemImage: "link")
-                        Spacer()
-                        Text(pairSession.pairId ?? "Нет")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                    }
-                    HStack {
-                        Label("Статус", systemImage: "checkmark.circle")
-                        Spacer()
-                        Text(pairSession.isPairComplete ? "Подключена ✅" : "Ожидание...")
-                            .font(.caption)
-                            .foregroundColor(pairSession.isPairComplete ? .green : .orange)
+                // Профиль
+                Section(header: Text("Профиль")) {
+                    Button {
+                        showProfile = true
+                    } label: {
+                        HStack {
+                            Label("Мой профиль", systemImage: "person.circle")
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
                     }
                 }
 
+                // Пара
+                Section(header: Text("Пара")) {
+                    if pairState.isPairActive {
+                        HStack {
+                            Label("Статус", systemImage: "heart.fill")
+                            Spacer()
+                            Text("Пара активна ✅")
+                                .font(.subheadline)
+                                .foregroundColor(.green)
+                        }
+                    } else {
+                        HStack {
+                            Label("Статус", systemImage: "hourglass")
+                            Spacer()
+                            Text("Ожидаем партнёра")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                        if let code = pairState.inviteCode ?? UserDefaults.standard.string(forKey: "pair_invite_code") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Код приглашения")
+                                    .font(.caption).foregroundColor(.secondary)
+                                HStack {
+                                    Text(code)
+                                        .font(.system(.title3, design: .monospaced).bold())
+                                        .foregroundColor(Color(red: 0.55, green: 0.35, blue: 1.0))
+                                    Spacer()
+                                    Button {
+                                        UIPasteboard.general.string = code
+                                        withAnimation { copiedCode = true }
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                            withAnimation { copiedCode = false }
+                                        }
+                                    } label: {
+                                        Label(copiedCode ? "Скопировано" : "Копировать",
+                                              systemImage: copiedCode ? "checkmark" : "doc.on.doc")
+                                            .font(.subheadline)
+                                            .foregroundColor(copiedCode ? .green : Color(red: 0.55, green: 0.35, blue: 1.0))
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+
+                // Оформление
                 Section(header: Text("Оформление")) {
                     ForEach(AppTheme.allCases, id: \.rawValue) { theme in
-                        Button {
-                            themeManager.current = theme
-                        } label: {
+                        Button { themeManager.current = theme } label: {
                             HStack {
                                 Label(theme.title, systemImage: theme.icon)
                                     .foregroundColor(.primary)
@@ -68,6 +115,7 @@ struct GirlSettingsScreen: View {
                     }
                 }
 
+                // Опасная зона
                 Section(header: Text("Опасная зона")) {
                     Button(role: .destructive) {
                         // отключено
@@ -78,10 +126,15 @@ struct GirlSettingsScreen: View {
                     .disabled(true)
                 }
             }
-            .navigationTitle("Настройки")
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(girlBg.ignoresSafeArea())
+            .navigationTitle("Настройки")
+            .sheet(isPresented: $showProfile) {
+                ProfileScreen()
+                    .environmentObject(pairState)
+                    .environmentObject(pairSession)
+            }
         }
     }
 }

@@ -216,21 +216,54 @@ struct TaskDTO: Identifiable, Codable {
 
     var startsAt: Date?
     var endsAt: Date?
+    var dueAt: Date?
+    var nextAvailableAt: Date?
 
     var rewardHearts: Int = 0
 
     enum CodingKeys: String, CodingKey {
         case id
-        case deviceId = "device_id"
+        case deviceId       = "device_id"
         case title
         case description
         case enabled
         case status
         case difficulty
-        case repeatRule = "repeat_rule"
-        case startsAt = "starts_at"
-        case endsAt = "ends_at"
-        case rewardHearts = "reward_hearts"
+        case repeatRule     = "repeat_rule"
+        case startsAt       = "starts_at"
+        case endsAt         = "ends_at"
+        case dueAt          = "due_at"
+        case nextAvailableAt = "next_available_at"
+        case rewardHearts   = "reward_hearts"
+    }
+
+    // MARK: - Вычисляемые свойства доступности
+
+    /// Задание истекло (ends_at или due_at в прошлом)
+    var isExpired: Bool {
+        let now = Date()
+        if let end = endsAt, end < now { return true }
+        if let due = dueAt, due < now { return true }
+        return false
+    }
+
+    /// Задание ещё не началось (starts_at или next_available_at в будущем)
+    var isNotYetAvailable: Bool {
+        let now = Date()
+        if let start = startsAt, start > now { return true }
+        if let next = nextAvailableAt, next > now { return true }
+        return false
+    }
+
+    /// Дата когда задание станет доступно
+    var availableAt: Date? {
+        let candidates = [startsAt, nextAvailableAt].compactMap { $0 }
+        return candidates.filter { $0 > Date() }.min()
+    }
+
+    /// Дата истечения задания
+    var expiresAt: Date? {
+        [endsAt, dueAt].compactMap { $0 }.min()
     }
 }
 
@@ -511,7 +544,12 @@ final class SupabaseClient {
     // Экземпляр официального Supabase Swift SDK (для auth и др. SDK-функций)
     let client = Supabase.SupabaseClient(
         supabaseURL: SUPABASE_URL,
-        supabaseKey: SUPABASE_ANON_KEY
+        supabaseKey: SUPABASE_ANON_KEY,
+        options: .init(
+            auth: .init(
+                emitLocalSessionAsInitialSession: true
+            )
+        )
     )
 
     // MARK: - События
@@ -1717,7 +1755,7 @@ final class SupabaseClient {
     }
 
     private func deleteAchievementImageFromStorage(path: String) async throws {
-        var components = URLComponents(
+        let components = URLComponents(
             url: SUPABASE_URL.appendingPathComponent("storage/v1/object")
                 .appendingPathComponent(ACHIEVEMENT_BUCKET)
                 .appendingPathComponent(path),

@@ -214,15 +214,13 @@ struct GirlAchievementDetailScreen: View {
     private var infiniteStartIndex: Int { total }
 
     var body: some View {
+        GeometryReader { screenGeo in
         ZStack {
-            // Затемнённый фон
             Color.black.opacity(0.6)
                 .ignoresSafeArea()
                 .onTapGesture { dismiss() }
 
-            // Карточка по центру
             VStack(spacing: 0) {
-                // Навбар
                 HStack {
                     Text(achievement.title)
                         .font(.system(size: 17, weight: .bold))
@@ -255,16 +253,15 @@ struct GirlAchievementDetailScreen: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                 } else {
-                    // Бесконечный свайп
                     InfinitePhotoCarousel(
                         paths: allPaths,
                         publicURL: publicURL,
                         currentIndex: $currentIndex
                     )
-                    .frame(height: UIScreen.main.bounds.width * 0.85)
+                    .frame(height: screenGeo.size.width * 0.85)
+                    .geometryGroup()
                     .padding(.horizontal, 16)
 
-                    // Описание + точки + счётчик
                     VStack(spacing: 10) {
                         if let desc = achievement.description, !desc.isEmpty {
                             Text(desc)
@@ -297,15 +294,11 @@ struct GirlAchievementDetailScreen: View {
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundColor(Color(red: 0.55, green: 0.35, blue: 1.0))
                                 }
-
                                 Spacer()
-
                                 Text("\(currentIndex + 1) / \(total)")
                                     .font(.system(size: 14))
                                     .foregroundColor(.secondary)
-
                                 Spacer()
-
                                 Button {
                                     currentIndex = (currentIndex + 1) % total
                                 } label: {
@@ -325,7 +318,8 @@ struct GirlAchievementDetailScreen: View {
             .cornerRadius(24)
             .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
             .padding(.horizontal, 12)
-            .frame(maxHeight: UIScreen.main.bounds.height * 0.75)
+            .frame(maxHeight: screenGeo.size.height * 0.75)
+        }
         }
     }
 }
@@ -354,7 +348,7 @@ private struct InfinitePhotoCarousel: View {
         .onAppear {
             innerIndex = total // Стартуем с середины
         }
-        .onChange(of: innerIndex) { newVal in
+        .onChange(of: innerIndex) { _, newVal in
             // Обновляем реальный индекс
             currentIndex = newVal % total
 

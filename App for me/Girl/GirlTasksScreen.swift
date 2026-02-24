@@ -25,9 +25,10 @@ final class GirlTasksViewModel: ObservableObject {
 
     init(deviceId: String) { self.deviceId = deviceId }
 
-    var newTasks:       [TaskDTO] { tasks.filter { $0.status == .notAccepted && $0.enabled } }
-    var inProgressTasks:[TaskDTO] { tasks.filter { $0.status == .inProgress  && $0.enabled } }
-    var inReviewTasks:  [TaskDTO] { tasks.filter { $0.status == .inReview    && $0.enabled } }
+    // Только enabled + не истёкшие
+    var newTasks:       [TaskDTO] { tasks.filter { $0.status == .notAccepted && $0.enabled && !$0.isExpired } }
+    var inProgressTasks:[TaskDTO] { tasks.filter { $0.status == .inProgress  && $0.enabled && !$0.isExpired } }
+    var inReviewTasks:  [TaskDTO] { tasks.filter { $0.status == .inReview    && $0.enabled && !$0.isExpired } }
     var completedTasks: [TaskDTO] { tasks.filter { $0.status == .done        && $0.enabled } }
 
     @MainActor
@@ -210,6 +211,8 @@ struct GirlTaskCard: View {
     let onSubmit: () -> Void
 
     @State private var isActing = false
+    @State private var now = Date()
+    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     private var difficultyColor: Color {
         switch task.difficulty {
@@ -229,7 +232,7 @@ struct GirlTaskCard: View {
 
     private var statusColor: Color {
         switch task.status {
-        case .notAccepted: return .pink
+        case .notAccepted: return task.isNotYetAvailable ? .gray : .pink
         case .inProgress:  return .orange
         case .inReview:    return .purple
         case .done:        return .green
@@ -280,15 +283,22 @@ struct GirlTaskCard: View {
                 Spacer()
             }
 
+            // Временные метки
+            timeInfoView
+
             // Кнопки действий по статусу
             switch task.status {
             case .notAccepted:
-                actionButton(
-                    label: "Принять задание",
-                    icon: "hand.thumbsup.fill",
-                    gradient: [.pink, .purple.opacity(0.8)],
-                    action: onAccept
-                )
+                if task.isNotYetAvailable {
+                    unavailableBadge
+                } else {
+                    actionButton(
+                        label: "Принять задание",
+                        icon: "hand.thumbsup.fill",
+                        gradient: [.pink, .purple.opacity(0.8)],
+                        action: onAccept
+                    )
+                }
 
             case .inProgress:
                 actionButton(
@@ -312,8 +322,85 @@ struct GirlTaskCard: View {
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground))
         .cornerRadius(20)
-        .shadow(color: statusColor.opacity(0.1), radius: 8, x: 0, y: 3)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(statusColor.opacity(0.2), lineWidth: 1))
+        .shadow(color: difficultyColor.opacity(0.25), radius: 12, x: 0, y: 4)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(difficultyColor.opacity(0.5), lineWidth: 1.5))
+        .onReceive(timer) { now = $0 }
+    }
+
+    // MARK: - Временные метки
+
+    @ViewBuilder
+    private var timeInfoView: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // Доступно через...
+            if task.isNotYetAvailable, let avail = task.availableAt {
+                HStack(spacing: 5) {
+                    Image(systemName: "hourglass").font(.caption2).foregroundColor(.secondary)
+                    Text("Доступно через \(relativeFuture(avail))")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+
+            // Истекает через...
+            if let exp = task.expiresAt, exp > now, !task.isNotYetAvailable {
+                let isUrgent = exp.timeIntervalSince(now) < 3600 // < 1 часа
+                HStack(spacing: 5) {
+                    Image(systemName: "timer").font(.caption2)
+                        .foregroundColor(isUrgent ? .red : .secondary)
+                    Text("Истекает через \(relativeFuture(exp))")
+                        .font(.caption)
+                        .foregroundColor(isUrgent ? .red : .secondary)
+                        .fontWeight(isUrgent ? .semibold : .regular)
+                }
+            }
+        }
+    }
+
+    // MARK: - Недоступный бейдж
+
+    private var unavailableBadge: some View {
+        HStack {
+            Image(systemName: "lock.fill").foregroundColor(.secondary)
+            if let avail = task.availableAt {
+                Text("Будет доступно через \(relativeFuture(avail))")
+                    .font(.subheadline).foregroundColor(.secondary)
+            } else {
+                Text("Пока недоступно")
+                    .font(.subheadline).foregroundColor(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(Color(.systemGray6))
+        .cornerRadius(12)
+    }
+
+    // MARK: - Форматирование времени
+
+    private func relativeFuture(_ date: Date) -> String {
+        let diff = date.timeIntervalSince(now)
+        guard diff > 0 else { return "скоро" }
+        let minutes = Int(diff / 60)
+        let hours   = Int(diff / 3600)
+        let days    = Int(diff / 86400)
+        if days >= 1 {
+            return "\(days) \(dayWord(days))"
+        } else if hours >= 1 {
+            let mins = minutes % 60
+            return mins > 0 ? "\(hours) ч \(mins) мин" : "\(hours) ч"
+        } else {
+            return "\(max(1, minutes)) мин"
+        }
+    }
+
+    private func dayWord(_ n: Int) -> String {
+        let m10 = n % 10, m100 = n % 100
+        if m100 >= 11 && m100 <= 19 { return "дней" }
+        switch m10 {
+        case 1: return "день"
+        case 2, 3, 4: return "дня"
+        default: return "дней"
+        }
     }
 
     // MARK: - Вспомогательные компоненты

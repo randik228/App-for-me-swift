@@ -4,7 +4,9 @@ struct GirlContentView: View {
 
     @EnvironmentObject var pairSession: PairSession
     @EnvironmentObject var themeManager: ThemeManager
+    @EnvironmentObject var pairState: PairStateManager
     @State private var selectedTab: GirlTab = .home
+    @State private var showProfileSheet = false
 
     enum GirlTab {
         case home, tasks, shop, mail, settings
@@ -27,21 +29,21 @@ struct GirlContentView: View {
                 }
                 .tag(GirlTab.home)
 
-            GirlTasksScreen()
+            PairGatingView { GirlTasksScreen() }
                 .tabItem {
                     Image(systemName: "checkmark.circle.fill")
                     Text("Задания")
                 }
                 .tag(GirlTab.tasks)
 
-            GirlShopScreen()
+            PairGatingView { GirlShopScreen() }
                 .tabItem {
                     Image(systemName: "bag.fill")
                     Text("Магазин")
                 }
                 .tag(GirlTab.shop)
 
-            MailScreen()
+            PairGatingView { MailScreen() }
                 .tabItem {
                     Image(systemName: "envelope.fill")
                     Text("Почта")
@@ -50,6 +52,7 @@ struct GirlContentView: View {
 
             GirlSettingsScreen()
                 .environmentObject(themeManager)
+                .environmentObject(pairState)
                 .tabItem {
                     Image(systemName: "gearshape.fill")
                     Text("Настройки")
@@ -58,5 +61,22 @@ struct GirlContentView: View {
         }
         .tint(Color(red: 0.55, green: 0.35, blue: 1.0))
         .background(girlBg.ignoresSafeArea())
+        .task {
+            await pairState.load()
+            if !pairState.isPairActive { pairState.startPolling() }
+        }
+        .sheet(isPresented: $pairState.showFillProfilePrompt) {
+            FillProfilePromptView()
+                .environmentObject(pairState)
+                .environmentObject(pairSession)
+        }
+        .sheet(isPresented: $showProfileSheet) {
+            ProfileScreen()
+                .environmentObject(pairState)
+                .environmentObject(pairSession)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openProfileScreen)) { _ in
+            showProfileSheet = true
+        }
     }
 }

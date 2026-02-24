@@ -13,12 +13,15 @@ struct SettingsScreen: View {
 
     @EnvironmentObject var viewModel: EventsViewModel
     @EnvironmentObject var themeManager: ThemeManager
+    @EnvironmentObject var pairState: PairStateManager
     @State private var localNames: [String: String] = [:]
+    @State private var showProfile = false
+    @State private var showCommands = false
+    @State private var copiedCode = false
 
     var body: some View {
         NavigationView {
             Form {
-
                 Section(header: Text("Отслеживаемое устройство")) {
                     if viewModel.allDeviceIds.isEmpty {
                         Text("Пока нет устройств.\nОткрой приложение на её телефоне, чтобы появились события.")
@@ -50,7 +53,7 @@ struct SettingsScreen: View {
                         }
                     }
                 }
-                
+
                 Section(footer: Text("Имя и отслеживаемое устройство используются на главном экране сводки.")) {
                     if let trackedId = viewModel.trackedDeviceId {
                         Text("Сейчас отслеживается: \(viewModel.deviceName(for: trackedId))")
@@ -60,27 +63,122 @@ struct SettingsScreen: View {
                             .font(.subheadline)
                     }
                 }
-            }
 
-            Section(header: Text("Оформление")) {
-                ForEach(AppTheme.allCases, id: \.rawValue) { theme in
+                Section(header: Text("Оформление")) {
+                    ForEach(AppTheme.allCases, id: \.rawValue) { theme in
+                        Button {
+                            themeManager.current = theme
+                        } label: {
+                            HStack {
+                                Label(theme.title, systemImage: theme.icon)
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                if themeManager.current == theme {
+                                    Image(systemName: "checkmark")
+                                        .foregroundColor(.blue)
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // MARK: - Секция Команды
+                Section(header: Text("Быстрые действия")) {
                     Button {
-                        themeManager.current = theme
+                        showCommands = true
                     } label: {
                         HStack {
-                            Label(theme.title, systemImage: theme.icon)
+                            Label("Команды", systemImage: "bolt.heart.fill")
                                 .foregroundColor(.primary)
                             Spacer()
-                            if themeManager.current == theme {
-                                Image(systemName: "checkmark")
-                                    .foregroundColor(.blue)
-                                    .fontWeight(.semibold)
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                // MARK: - Секция Профиль
+                Section(header: Text("Профиль")) {
+                    Button {
+                        showProfile = true
+                    } label: {
+                        HStack {
+                            Label("Мой профиль", systemImage: "person.circle")
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                // MARK: - Секция Пара
+                Section(header: Text("Пара")) {
+                    if pairState.isPairActive {
+                        HStack {
+                            Label("Статус", systemImage: "heart.fill")
+                            Spacer()
+                            Text("Пара активна ✅")
+                                .font(.subheadline)
+                                .foregroundColor(.green)
+                        }
+                    } else {
+                        HStack {
+                            Label("Статус", systemImage: "hourglass")
+                            Spacer()
+                            Text("Ожидаем партнёра")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+
+                        if let code = pairState.inviteCode ?? UserDefaults.standard.string(forKey: "pair_invite_code") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Код приглашения")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                HStack {
+                                    Text(code)
+                                        .font(.system(.title3, design: .monospaced).bold())
+                                        .foregroundColor(.blue)
+                                    Spacer()
+                                    Button {
+                                        UIPasteboard.general.string = code
+                                        withAnimation { copiedCode = true }
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                            withAnimation { copiedCode = false }
+                                        }
+                                    } label: {
+                                        Label(copiedCode ? "Скопировано" : "Копировать",
+                                              systemImage: copiedCode ? "checkmark" : "doc.on.doc")
+                                            .font(.subheadline)
+                                            .foregroundColor(copiedCode ? .green : .blue)
+                                    }
+                                }
                             }
+                            .padding(.vertical, 4)
                         }
                     }
                 }
             }
             .navigationTitle("Настройки")
+            .sheet(isPresented: $showProfile) {
+                ProfileScreen()
+                    .environmentObject(pairState)
+            }
+            .sheet(isPresented: $showCommands) {
+                NavigationView {
+                    CommandsScreen()
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .navigationBarTrailing) {
+                                Button("Закрыть") { showCommands = false }
+                            }
+                        }
+                }
+            }
             .onAppear {
                 var initial: [String: String] = [:]
                 for id in viewModel.allDeviceIds {

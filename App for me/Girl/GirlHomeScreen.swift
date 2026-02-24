@@ -3,6 +3,7 @@ import SwiftUI
 struct GirlHomeScreen: View {
     @Binding var selectedTab: GirlContentView.GirlTab
     @EnvironmentObject var pairSession: PairSession
+    @EnvironmentObject var pairState: PairStateManager
     @StateObject private var vm: GirlHomeViewModel
     @Environment(\.colorScheme) var colorScheme
 
@@ -10,6 +11,12 @@ struct GirlHomeScreen: View {
         colorScheme == .dark
             ? Color(red: 0.12, green: 0.08, blue: 0.18)
             : Color(red: 1.0, green: 0.94, blue: 0.97)
+    }
+
+    // Используем pairState.daysTogether как приоритет, fallback на vm
+    private var daysTogether: Int {
+        let d = pairState.daysTogether
+        return d > 0 ? d : vm.daysTogether
     }
 
     init(selectedTab: Binding<GirlContentView.GirlTab>) {
@@ -22,7 +29,7 @@ struct GirlHomeScreen: View {
         NavigationView {
             VStack(spacing: 0) {
                 // Зафиксированный заголовок
-                DaysTogetherHeader(days: vm.daysTogether)
+                DaysTogetherHeader(days: daysTogether)
                     .padding(.top, 8)
                     .background(girlBg)
 
@@ -31,7 +38,7 @@ struct GirlHomeScreen: View {
                 // Скроллируемый контент
                 ScrollView {
                     VStack(spacing: 16) {
-                        AchievementsProgressCard(selectedTab: $selectedTab, vm: vm)
+                        AchievementsProgressCard(selectedTab: $selectedTab, vm: vm, daysTogether: daysTogether)
                         StreakCard(vm: vm)
                         ComplimentCard(vm: vm)
 
@@ -105,6 +112,7 @@ private struct DaysTogetherHeader: View {
 private struct AchievementsProgressCard: View {
     @Binding var selectedTab: GirlContentView.GirlTab
     @ObservedObject var vm: GirlHomeViewModel
+    let daysTogether: Int
     @State private var showAchievements = false
     @State private var animateBar = false
 
@@ -133,11 +141,11 @@ private struct AchievementsProgressCard: View {
                 .onAppear { animateBar = true }
 
                 HStack {
-                    Text("\(vm.daysTogether) дн.")
+                    Text("\(daysTogether) дн.")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.purple)
                     Spacer()
-                    Text("ещё \(next.unlockDays - vm.daysTogether) дн.")
+                    Text("ещё \(next.unlockDays - daysTogether) дн.")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.secondary)
                 }

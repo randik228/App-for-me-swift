@@ -49,10 +49,10 @@ final class PairSession: ObservableObject {
         }
     }
     
-    /// Полная пара = оба партнера подключены
+    /// isPairComplete = пользователь прошёл регистрацию пары и может войти в приложение
+    /// (партнёр может быть ещё не подключён — функционал будет заблокирован через PairStateManager)
     var isPairComplete: Bool {
-        // Проверяем флаги ИЛИ наличие partnerUserId (на случай перезапуска)
-        (isConnected && partnerConnected) || (pairId != nil && partnerUserId != nil && userId != nil)
+        isConnected && pairId != nil
     }
     
     init(selectedGender: String = "") {

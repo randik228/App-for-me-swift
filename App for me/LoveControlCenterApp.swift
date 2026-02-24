@@ -7,6 +7,7 @@ struct LoveControlCenterApp: App {
     @StateObject private var eventsViewModel = EventsViewModel()
     @StateObject private var pairSession = PairSession()
     @StateObject private var themeManager = ThemeManager()
+    @StateObject private var pairState = PairStateManager.shared
 
     @State private var isCheckingPair = true
 
@@ -15,6 +16,7 @@ struct LoveControlCenterApp: App {
             rootView
                 .preferredColorScheme(themeManager.current.colorScheme)
                 .environmentObject(themeManager)
+                .environmentObject(pairState)
         }
     }
 
@@ -36,11 +38,14 @@ struct LoveControlCenterApp: App {
             if pairSession.selectedGender == "girl" {
                 GirlContentView()
                     .environmentObject(pairSession)
+                    .environmentObject(pairState)
+                    .environmentObject(themeManager)
             } else {
                 ContentView()
                     .onAppear { NotificationsManager.shared.requestAuthorization() }
                     .environmentObject(eventsViewModel)
                     .environmentObject(pairSession)
+                    .environmentObject(pairState)
             }
         } else {
             if pairSession.selectedGender.isEmpty {
@@ -67,27 +72,25 @@ struct LoveControlCenterApp: App {
         if let savedPairId = defaults.string(forKey: "pair_id"),
            !savedPairId.isEmpty {
             print("🔗 Пара найдена локально: \(savedPairId)")
-            
-            // ВАЖНО: Проверяем что пара ПОЛНАЯ (оба партнера подключены)
+
             let isConnected = defaults.bool(forKey: "pair_is_connected")
             let partnerConnected = defaults.bool(forKey: "pair_partner_connected")
-            let isPairComplete = isConnected && partnerConnected
-            
-            print("🔗 Проверка полноты пары: isConnected=\(isConnected), partnerConnected=\(partnerConnected), isPairComplete=\(isPairComplete)")
-            
-            if isPairComplete {
-                // Пара полная - можно войти в приложение
-                print("✅ Пара полная - доступ разрешен")
+            print("🔗 isConnected=\(isConnected), partnerConnected=\(partnerConnected)")
+
+            if isConnected {
+                // Пользователь прошёл регистрацию — входим в приложение
+                // Функционал будет заблокирован через PairStateManager если партнёр не подключён
+                print("✅ Пользователь зарегистрирован — доступ разрешён")
                 await MainActor.run {
                     pairSession.pairId = savedPairId
-                    pairSession.isConnected = isConnected
+                    pairSession.isConnected = true
                     pairSession.partnerConnected = partnerConnected
                     isCheckingPair = false
                 }
                 return
             } else {
-                // Пара неполная - очищаем все данные и начинаем заново
-                print("⚠️ Пара неполная! Очищаем все данные и начинаем регистрацию заново")
+                // isConnected = false — что-то не так, начинаем заново
+                print("⚠️ isConnected=false, сбрасываем данные")
                 await MainActor.run {
                     pairSession.clear()
                     isCheckingPair = false

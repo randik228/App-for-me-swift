@@ -45,10 +45,10 @@ struct PairSetupScreen: View {
         }
         .onChange(of: viewModel.isActivated) {
             if viewModel.isActivated, let pair = viewModel.pair {
+                // Автоматически переходим в приложение при активации пары
                 pairSession.pairId = pair.id
                 pairSession.isConnected = true
                 pairSession.partnerConnected = true
-                // Сохраняем userId (из локальной переменной) и partnerUserId из пары
                 pairSession.userId = userId.isEmpty ? nil : userId
                 if let partnerUid = pair.partnerUserId {
                     pairSession.partnerUserId = partnerUid
@@ -125,6 +125,7 @@ struct PairSetupScreen: View {
     
     var createPairFlow: some View {
         VStack(spacing: 0) {
+            // Навбар
             HStack {
                 Button(action: { Task { await deletePairAndReturn() } }) {
                     Image(systemName: "chevron.left")
@@ -137,29 +138,67 @@ struct PairSetupScreen: View {
                 Color.clear.frame(width: 20)
             }
             .padding(16)
-            
-            ScrollView {
-                VStack(spacing: 20) {
-                    if viewModel.isLoading {
-                        VStack(spacing: 16) {
-                            ProgressView().tint(.blue)
-                            Text("Создаём пару...").font(.subheadline).foregroundColor(.secondary)
-                        }
-                        .padding(.vertical, 40)
-                    } else if let error = viewModel.error {
-                        ErrorCard(message: error).padding(.horizontal, 20)
-                    } else if let pair = viewModel.pair, let code = pair.inviteCode {
-                        if viewModel.isActivated {
-                            successCard
-                        } else {
-                            waitingCard
-                        }
-                        codeCard(code: code)
+
+            Spacer()
+
+            // Контент — статичный, не скроллируется
+            VStack(spacing: 20) {
+                if viewModel.isLoading {
+                    VStack(spacing: 16) {
+                        ProgressView().tint(.blue)
+                        Text("Создаём пару...").font(.subheadline).foregroundColor(.secondary)
                     }
-                    Spacer(minLength: 20)
+                    .padding(.vertical, 40)
+                } else if let error = viewModel.error {
+                    ErrorCard(message: error).padding(.horizontal, 20)
+                } else if let pair = viewModel.pair, let code = pair.inviteCode {
+                    if viewModel.isActivated {
+                        successCard
+                    } else {
+                        waitingCard
+                    }
+                    codeCard(code: code)
                 }
-                .padding(.vertical, 20)
             }
+
+            Spacer()
+
+            // Кнопка "Перейти в приложение" — всегда доступна
+            Button(action: {
+                // Сохраняем pairId чтобы код отображался в настройках
+                if let pair = viewModel.pair {
+                    pairSession.pairId = pair.id
+                }
+                // Если пара уже активна — полный доступ
+                if viewModel.isActivated, let pair = viewModel.pair {
+                    pairSession.isConnected = true
+                    pairSession.partnerConnected = true
+                    pairSession.userId = userId.isEmpty ? nil : userId
+                    if let partnerUid = pair.partnerUserId {
+                        pairSession.partnerUserId = partnerUid
+                    }
+                } else {
+                    // Заходим с ограниченным доступом — пара ещё не подключена
+                    pairSession.isConnected = true
+                    pairSession.partnerConnected = false
+                    pairSession.userId = userId.isEmpty ? nil : userId
+                }
+            }) {
+                HStack(spacing: 10) {
+                    Image(systemName: viewModel.isActivated ? "arrow.right.circle.fill" : "eye.fill")
+                        .font(.system(size: 18))
+                    Text("Перейти в приложение")
+                        .font(.system(size: 17, weight: .semibold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(viewModel.isActivated ? Color.green : Color.blue.opacity(0.8))
+                .cornerRadius(14)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 30)
+            .disabled(viewModel.isLoading)
         }
     }
     
