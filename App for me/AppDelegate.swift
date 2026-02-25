@@ -28,8 +28,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         scheduleAppRefresh()
 
         // Анонимная авторизация в Supabase SDK
+        // ВАЖНО: проверяем сессию перед signInAnonymously
+        // Если уже есть не-анонимная сессия (recovery или email login) — не перебиваем её
         Task {
             do {
+                let current = try? await SupabaseClient.shared.client.auth.session
+                let hasRealSession = current != nil && !(current?.user.isAnonymous ?? true)
+                if hasRealSession {
+                    print("ℹ️ AppDelegate: уже есть реальная сессия, пропускаем signInAnonymously")
+                    return
+                }
                 try await SupabaseClient.shared.client.auth.signInAnonymously()
                 print("🟢 Supabase anonymous sign-in OK")
             } catch {

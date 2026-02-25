@@ -8,7 +8,42 @@ struct DashboardView: View {
     var body: some View {
         NavigationView {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 20) {
+
+                    // MARK: Заголовок
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Сводка")
+                                .font(.largeTitle.bold())
+                                .foregroundColor(.primary)
+                            Text("Обзор активности")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            Task {
+                                await viewModel.loadEvents()
+                                await reviewVM.load(deviceId: viewModel.trackedDeviceId)
+                            }
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(Color(.secondarySystemBackground))
+                                    .frame(width: 36, height: 36)
+                                if viewModel.isLoading || reviewVM.isLoading {
+                                    ProgressView()
+                                        .frame(width: 18, height: 18)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundColor(.primary)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 8)
+
                     TopSummaryCard(
                         daysTogether: viewModel.daysTogether,
                         deviceName: viewModel.trackedDeviceDisplayName,
@@ -16,32 +51,37 @@ struct DashboardView: View {
                         latestStreak: viewModel.latestStreak
                     )
 
+                    // MARK: Статистика
                     HStack(spacing: 12) {
                         StatCard(
-                            title: "Сердечки",
-                            subtitle: "Всего бонусов",
+                            title: "Бонусы",
+                            subtitle: "Ежедневных",
                             value: "\(viewModel.dailyClaimsCount)",
                             icon: "heart.fill",
                             tint: .pink
                         )
                         StatCard(
-                            title: "Активность",
-                            subtitle: "Покупки",
+                            title: "Покупки",
+                            subtitle: "Из магазина",
                             value: "\(viewModel.purchasesCount)",
                             icon: "cart.fill",
                             tint: .orange
                         )
                     }
 
+                    // MARK: Последние события
                     if viewModel.lastDailyClaim != nil || viewModel.lastPurchase != nil {
                         VStack(alignment: .leading, spacing: 10) {
                             SectionHeader(title: "Последние события", systemImage: "sparkles") {
                                 NavigationLink {
                                     EventsScreen()
                                 } label: {
-                                    Text("все")
-                                        .font(.subheadline)
-                                        .foregroundColor(.blue)
+                                    HStack(spacing: 4) {
+                                        Text("Все события")
+                                        Image(systemName: "chevron.right")
+                                    }
+                                    .font(.caption.weight(.medium))
+                                    .foregroundColor(.blue)
                                 }
                             }
 
@@ -54,8 +94,22 @@ struct DashboardView: View {
                         }
                     }
 
+                    // MARK: Проверка заданий
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionHeader(title: "Проверка заданий", systemImage: "checkmark.circle")
+                        SectionHeader(
+                            title: "Проверка заданий",
+                            systemImage: "checkmark.circle"
+                        ) {
+                            if !reviewVM.reviewItems.isEmpty {
+                                Text("\(reviewVM.reviewItems.count) на проверке")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundColor(.orange)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.orange.opacity(0.12))
+                                    .cornerRadius(8)
+                            }
+                        }
 
                         if reviewVM.isLoading {
                             HStack(spacing: 10) {
@@ -121,32 +175,14 @@ struct DashboardView: View {
                         }
                     }
 
-                    Spacer(minLength: 20)
+                    Spacer(minLength: 24)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 24)
             }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle("Сводка")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    HStack(spacing: 12) {
-                        if viewModel.isLoading || reviewVM.isLoading {
-                            ProgressView()
-                        }
-                        Button {
-                            Task {
-                                await viewModel.loadEvents()
-                                await reviewVM.load(deviceId: viewModel.trackedDeviceId)
-                            }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    }
-                }
-            }
+            .navigationBarHidden(true)
             .task {
                 await reviewVM.load(deviceId: viewModel.trackedDeviceId)
             }

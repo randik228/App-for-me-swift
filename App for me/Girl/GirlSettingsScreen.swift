@@ -5,8 +5,11 @@ struct GirlSettingsScreen: View {
     @EnvironmentObject var themeManager: ThemeManager
     @EnvironmentObject var pairState: PairStateManager
     @Environment(\.colorScheme) var colorScheme
+    @ObservedObject private var auth = AuthManager.shared
     @State private var showProfile = false
     @State private var copiedCode = false
+    @State private var showRegister = false
+    @State private var showLogin = false
 
     private var girlBg: Color {
         colorScheme == .dark
@@ -33,6 +36,44 @@ struct GirlSettingsScreen: View {
                         }
                     }
                     .padding(.vertical, 6)
+                }
+
+                // Аккаунт
+                Section(header: Text("Аккаунт")) {
+                    HStack(spacing: 10) {
+                        Image(systemName: auth.isLinked ? "person.crop.circle.fill.badge.checkmark" : "person.crop.circle.badge.questionmark")
+                            .font(.system(size: 18))
+                            .foregroundColor(auth.isLinked ? .green : .secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(auth.isLinked ? "Аккаунт привязан" : "Гость")
+                                .font(.subheadline.weight(.semibold))
+                            if let email = auth.linkedEmail, auth.isLinked {
+                                Text(email).font(.caption).foregroundColor(.secondary)
+                            } else {
+                                Text("Данные хранятся только на этом устройстве")
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 4)
+
+                    if !auth.isLinked {
+                        Button { showRegister = true } label: {
+                            Label("Привязать к аккаунту", systemImage: "person.badge.plus")
+                                .foregroundColor(Color(red: 0.55, green: 0.35, blue: 1.0))
+                        }
+                        Button { showLogin = true } label: {
+                            Label("Войти в аккаунт", systemImage: "arrow.right.circle")
+                                .foregroundColor(.primary)
+                        }
+                    } else {
+                        Button(role: .destructive) {
+                            Task { await auth.signOut() }
+                        } label: {
+                            Label("Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right")
+                        }
+                    }
                 }
 
                 // Профиль
@@ -130,6 +171,8 @@ struct GirlSettingsScreen: View {
             .scrollContentBackground(.hidden)
             .background(girlBg.ignoresSafeArea())
             .navigationTitle("Настройки")
+            .sheet(isPresented: $showRegister) { RegisterAccountSheet() }
+            .sheet(isPresented: $showLogin) { LoginAccountSheet() }
             .sheet(isPresented: $showProfile) {
                 ProfileScreen()
                     .environmentObject(pairState)

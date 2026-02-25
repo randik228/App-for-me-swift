@@ -6,6 +6,17 @@
 	<array>
 		<string>com.randik.App-for-me.fetchEvents</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.randik.App-for-me</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>lovecontrol</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

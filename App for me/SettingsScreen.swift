@@ -14,10 +14,13 @@ struct SettingsScreen: View {
     @EnvironmentObject var viewModel: EventsViewModel
     @EnvironmentObject var themeManager: ThemeManager
     @EnvironmentObject var pairState: PairStateManager
+    @ObservedObject private var auth = AuthManager.shared
     @State private var localNames: [String: String] = [:]
     @State private var showProfile = false
     @State private var showCommands = false
     @State private var copiedCode = false
+    @State private var showRegister = false
+    @State private var showLogin = false
 
     var body: some View {
         NavigationView {
@@ -99,6 +102,53 @@ struct SettingsScreen: View {
                     }
                 }
 
+                // MARK: - Секция Аккаунт
+                Section(header: Text("Аккаунт")) {
+                    // Статус
+                    HStack(spacing: 10) {
+                        Image(systemName: auth.isLinked ? "person.crop.circle.fill.badge.checkmark" : "person.crop.circle.badge.questionmark")
+                            .font(.system(size: 18))
+                            .foregroundColor(auth.isLinked ? .green : .secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(auth.isLinked ? "Аккаунт привязан" : "Гость")
+                                .font(.subheadline.weight(.semibold))
+                            if let email = auth.linkedEmail, auth.isLinked {
+                                Text(email)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            } else {
+                                Text("Данные хранятся только на этом устройстве")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 4)
+
+                    if !auth.isLinked {
+                        Button {
+                            showRegister = true
+                        } label: {
+                            Label("Привязать к аккаунту", systemImage: "person.badge.plus")
+                                .foregroundColor(.blue)
+                        }
+
+                        Button {
+                            showLogin = true
+                        } label: {
+                            Label("Войти в аккаунт", systemImage: "arrow.right.circle")
+                                .foregroundColor(.primary)
+                        }
+                    } else {
+                        Button(role: .destructive) {
+                            Task { await auth.signOut() }
+                        } label: {
+                            Label("Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right")
+                        }
+                    }
+                }
+
                 // MARK: - Секция Профиль
                 Section(header: Text("Профиль")) {
                     Button {
@@ -164,6 +214,12 @@ struct SettingsScreen: View {
                 }
             }
             .navigationTitle("Настройки")
+            .sheet(isPresented: $showRegister) {
+                RegisterAccountSheet()
+            }
+            .sheet(isPresented: $showLogin) {
+                LoginAccountSheet()
+            }
             .sheet(isPresented: $showProfile) {
                 ProfileScreen()
                     .environmentObject(pairState)
