@@ -100,9 +100,13 @@ final class PairStateManager: ObservableObject {
                 NotificationCenter.default.post(name: .partnerDeviceIdUpdated, object: nil)
 
                 // Показываем промпт заполнения профиля один раз
-                if isPairActive && !wasActive {
+                // Показываем каждый раз когда пара активна и промпт ещё не был показан
+                if isPairActive {
                     let shown = UserDefaults.standard.bool(forKey: profilePromptShownKey)
-                    if !shown { showFillProfilePrompt = true }
+                    if !shown {
+                        print("📣 PairStateManager: показываем промпт заполнения профиля")
+                        showFillProfilePrompt = true
+                    }
                 }
             }
 
@@ -178,9 +182,6 @@ final class PairStateManager: ObservableObject {
                     stopPolling()
                     // Загружаем профили
                     await load()
-                    // Показываем промпт
-                    let shown = UserDefaults.standard.bool(forKey: profilePromptShownKey)
-                    if !shown { showFillProfilePrompt = true }
                     print("✅ PairStateManager: пара активирована!")
                 }
             }

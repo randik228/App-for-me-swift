@@ -21,24 +21,6 @@ struct GirlSettingsScreen: View {
     var body: some View {
         NavigationView {
             List {
-                // Заголовок
-                Section {
-                    HStack(spacing: 14) {
-                        Image(systemName: "heart.circle.fill")
-                            .font(.system(size: 44))
-                            .foregroundColor(.pink)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Девушка")
-                                .font(.headline)
-                            Text(UserDefaults.standard.string(forKey: "deviceId") ?? "—")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-
                 // Аккаунт
                 Section(header: Text("Аккаунт")) {
                     HStack(spacing: 10) {
@@ -155,17 +137,6 @@ struct GirlSettingsScreen: View {
                             }
                         }
                     }
-                }
-
-                // Опасная зона
-                Section(header: Text("Опасная зона")) {
-                    Button(role: .destructive) {
-                        // отключено
-                    } label: {
-                        Label("Выйти из пары", systemImage: "xmark.circle")
-                            .foregroundColor(.secondary)
-                    }
-                    .disabled(true)
                 }
             }
             .listStyle(.insetGrouped)

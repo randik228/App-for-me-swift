@@ -514,9 +514,41 @@ class PairService {
         }
         return pairs.first
     }
-    
+
+    /// Ищет пару где device_id = owner_device_id ИЛИ partner_device_id
+    func fetchPairByDeviceId(deviceId: String) async throws -> PairDTO? {
+        print("🔍 PairService.fetchPairByDeviceId: deviceId=\(deviceId)")
+        for field in ["owner_device_id", "partner_device_id"] {
+            var comps = URLComponents(
+                url: SUPABASE_URL.appendingPathComponent("rest/v1/pairs"),
+                resolvingAgainstBaseURL: false
+            )!
+            comps.queryItems = [
+                URLQueryItem(name: "select", value: "*"),
+                URLQueryItem(name: field, value: "eq.\(deviceId)"),
+                URLQueryItem(name: "limit", value: "1")
+            ]
+            var req = URLRequest(url: comps.url!)
+            req.httpMethod = "GET"
+            req.setValue(SUPABASE_ANON_KEY, forHTTPHeaderField: "apikey")
+            req.setValue("Bearer \(SUPABASE_ANON_KEY)", forHTTPHeaderField: "Authorization")
+            req.timeoutInterval = 10
+            let (data, response) = try await URLSession.shared.data(for: req)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let body = String(data: data, encoding: .utf8) ?? ""
+            print("📥 fetchPairByDeviceId (\(field)): HTTP \(status), body=\(body.prefix(100))")
+            if status == 200,
+               let pairs = try? jsonDecoder.decode([PairDTO].self, from: data),
+               let pair = pairs.first {
+                print("✅ fetchPairByDeviceId: найдена пара id=\(pair.id) через \(field)")
+                return pair
+            }
+        }
+        return nil
+    }
+
     // MARK: - pairs (UPDATE for partner)
-    
+
     /// Добавить партнёра в пару (UPDATE partner_user_id и partner_device_id)
     /// - partner_user_id FK -> app_users(id), имеет UNIQUE index
     /// - partner_device_id text UNIQUE
