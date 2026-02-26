@@ -93,20 +93,15 @@ struct CommandsScreen: View {
     @EnvironmentObject var eventsViewModel: EventsViewModel
     @StateObject private var viewModel = CommandsViewModel()
 
-    @State private var selectedDeviceId: String? = nil
     @State private var customReminderText: String = ""
     @State private var heartsDelta: Int = 1
 
-    private var availableDeviceIds: [String] {
-        let ids = eventsViewModel.events.map { $0.deviceId }
-        return Array(Set(ids)).sorted()
+    private var partnerDeviceId: String? {
+        eventsViewModel.partnerDeviceId
     }
 
     private func deviceName(for id: String) -> String {
-        if let friendly = eventsViewModel.deviceNames[id] {
-            return friendly
-        }
-        return id
+        eventsViewModel.deviceLabel(for: id)
     }
 
     var body: some View {
@@ -121,7 +116,7 @@ struct CommandsScreen: View {
                             .font(.title2)
                             .fontWeight(.bold)
                         
-                        Text("Отправляй команды на Android-приложение")
+                        Text("Отправляй команды партнёру")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -129,17 +124,16 @@ struct CommandsScreen: View {
                     .padding(16)
                     .background(Color(.systemBackground))
 
-                    // Если нет ни одного device_id
-                    if availableDeviceIds.isEmpty {
+                    if partnerDeviceId == nil {
                         VStack(spacing: 16) {
                             Image(systemName: "iphone.gen2.slash")
                                 .font(.system(size: 48))
                                 .foregroundColor(.secondary)
                             
-                            Text("Нет подключенных устройств")
+                            Text("Партнёр ещё не подключён")
                                 .font(.headline)
                             
-                            Text("Пусть её приложение отправит хоть одно событие ❤️")
+                            Text("Как только партнёр присоединится к паре, команды станут доступны ❤️")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
@@ -149,37 +143,6 @@ struct CommandsScreen: View {
                     } else {
                         ScrollView {
                             VStack(spacing: 16) {
-                                // Выбор устройства
-                                VStack(alignment: .leading, spacing: 10) {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: "smartphone")
-                                            .font(.system(size: 12))
-                                            .foregroundColor(.accentColor)
-                                        
-                                        Text("Выбранное устройство")
-                                            .font(.caption)
-                                            .fontWeight(.semibold)
-                                            .foregroundColor(.secondary)
-                                    }
-                                    
-                                    Picker("Устройство", selection: Binding(
-                                        get: {
-                                            selectedDeviceId ?? availableDeviceIds.first!
-                                        },
-                                        set: { newValue in
-                                            selectedDeviceId = newValue
-                                        }
-                                    )) {
-                                        ForEach(availableDeviceIds, id: \.self) { id in
-                                            Text(deviceName(for: id)).tag(id)
-                                        }
-                                    }
-                                    .pickerStyle(.segmented)
-                                }
-                                .padding(12)
-                                .background(Color(.secondarySystemBackground))
-                                .cornerRadius(12)
-
                                 // Карточка: импульс любви
                                 CommandCardNew(
                                     icon: "heart.fill",
@@ -188,10 +151,8 @@ struct CommandsScreen: View {
                                     subtitle: "Отправить сигнал любви",
                                     isLoading: viewModel.isSending
                                 ) {
-                                    if let dev = selectedDeviceId ?? availableDeviceIds.first {
-                                        Task {
-                                            await viewModel.sendLovePulse(to: dev)
-                                        }
+                                    if let dev = partnerDeviceId {
+                                        Task { await viewModel.sendLovePulse(to: dev) }
                                     }
                                 }
 
@@ -203,11 +164,8 @@ struct CommandsScreen: View {
                                     subtitle: "Изменить количество ❤️",
                                     isLoading: viewModel.isSending
                                 ) {
-                                    if let dev = selectedDeviceId ?? availableDeviceIds.first,
-                                       heartsDelta != 0 {
-                                        Task {
-                                            await viewModel.sendAdjustHearts(to: dev, delta: heartsDelta)
-                                        }
+                                    if let dev = partnerDeviceId, heartsDelta != 0 {
+                                        Task { await viewModel.sendAdjustHearts(to: dev, delta: heartsDelta) }
                                     }
                                 } extraContent: {
                                     VStack(spacing: 12) {
@@ -250,17 +208,13 @@ struct CommandsScreen: View {
                                     subtitle: "Отправить сообщение",
                                     isLoading: viewModel.isSending
                                 ) {
-                                    if let dev = selectedDeviceId ?? availableDeviceIds.first {
+                                    if let dev = partnerDeviceId {
                                         Task {
-                                            await viewModel.sendReminderText(
-                                                to: dev,
-                                                text: customReminderText
-                                            )
+                                            await viewModel.sendReminderText(to: dev, text: customReminderText)
                                         }
                                     }
                                 } extraContent: {
-                                    TextField("Введи текст напоминания...",
-                                              text: $customReminderText)
+                                    TextField("Введи текст напоминания...", text: $customReminderText)
                                         .textFieldStyle(.roundedBorder)
                                         .font(.footnote)
                                 }
@@ -272,8 +226,7 @@ struct CommandsScreen: View {
                         VStack(spacing: 8) {
                             if viewModel.isSending {
                                 HStack(spacing: 8) {
-                                    ProgressView()
-                                        .scaleEffect(0.8)
+                                    ProgressView().scaleEffect(0.8)
                                     Text("Отправляем команду...")
                                         .font(.caption)
                                 }
@@ -285,11 +238,8 @@ struct CommandsScreen: View {
 
                             if let status = viewModel.lastStatus {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.green)
-                                    Text(status)
-                                        .font(.caption)
-                                        .foregroundColor(.green)
+                                    Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
+                                    Text(status).font(.caption).foregroundColor(.green)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 8)
@@ -300,11 +250,8 @@ struct CommandsScreen: View {
 
                             if let error = viewModel.errorMessage {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundColor(.red)
-                                    Text(error)
-                                        .font(.caption)
-                                        .foregroundColor(.red)
+                                    Image(systemName: "xmark.circle.fill").foregroundColor(.red)
+                                    Text(error).font(.caption).foregroundColor(.red)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 8)

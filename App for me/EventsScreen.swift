@@ -5,21 +5,16 @@ struct EventsScreen: View {
     @EnvironmentObject var viewModel: EventsViewModel
     @Environment(\.dismiss) private var dismiss
 
-    @State private var selectedDeviceId: String = "ALL"
     @State private var selectedType: String = "ALL"
 
     private var filteredEvents: [Event] {
-        viewModel.events.filter { event in
-            let deviceMatches = (selectedDeviceId == "ALL" || event.deviceId == selectedDeviceId)
-            let typeMatches = (selectedType == "ALL" || event.eventType == selectedType)
-            return deviceMatches && typeMatches
+        viewModel.myAndPartnerEvents.filter { event in
+            selectedType == "ALL" || event.eventType == selectedType
         }
     }
 
-    private var availableDeviceIds: [String] { viewModel.allDeviceIds }
-
     private var availableTypes: [String] {
-        Array(Set(viewModel.events.map { $0.eventType })).sorted()
+        Array(Set(viewModel.myAndPartnerEvents.map { $0.eventType })).sorted()
     }
 
     private func displayTitle(forType type: String) -> String {
@@ -107,7 +102,7 @@ struct EventsScreen: View {
                     }
 
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("События")
+                        Text("Активность партнёра")
                             .font(.title2.bold())
                         Text("\(filteredEvents.count) записей")
                             .font(.caption)
@@ -141,22 +136,6 @@ struct EventsScreen: View {
                 // MARK: Фильтры
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        // Фильтр устройства
-                        Menu {
-                            Button("Все устройства") { selectedDeviceId = "ALL" }
-                            ForEach(availableDeviceIds, id: \.self) { id in
-                                Button(viewModel.deviceName(for: id)) { selectedDeviceId = id }
-                            }
-                        } label: {
-                            FilterChip(
-                                title: selectedDeviceId == "ALL"
-                                    ? "Все устройства"
-                                    : viewModel.deviceName(for: selectedDeviceId),
-                                icon: "iphone",
-                                isActive: selectedDeviceId != "ALL"
-                            )
-                        }
-
                         // Фильтр типа
                         Menu {
                             Button("Любой тип") { selectedType = "ALL" }
@@ -173,10 +152,9 @@ struct EventsScreen: View {
                             )
                         }
 
-                        // Сброс фильтров
-                        if selectedDeviceId != "ALL" || selectedType != "ALL" {
+                        // Сброс фильтра
+                        if selectedType != "ALL" {
                             Button {
-                                selectedDeviceId = "ALL"
                                 selectedType = "ALL"
                             } label: {
                                 HStack(spacing: 4) {
@@ -233,16 +211,20 @@ struct EventsScreen: View {
                     .background(Color(.systemGroupedBackground))
 
                 } else if filteredEvents.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "tray")
+                    VStack(spacing: 16) {
+                        Image(systemName: viewModel.partnerDeviceId == nil ? "person.2.slash" : "tray")
                             .font(.system(size: 40))
                             .foregroundColor(.secondary.opacity(0.5))
-                        Text("Нет событий")
+                        Text(viewModel.partnerDeviceId == nil ? "Партнёр не подключён" : "Нет событий")
                             .font(.headline)
                             .foregroundColor(.primary)
-                        Text("Попробуй изменить фильтры")
+                        Text(viewModel.partnerDeviceId == nil
+                             ? "Когда партнёр подключится, здесь появится его активность"
+                             : "Попробуй изменить фильтры")
                             .font(.subheadline)
                             .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(.systemGroupedBackground))
@@ -356,12 +338,12 @@ struct EventRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Text(viewModel.deviceName(for: event.deviceId))
+                Text(viewModel.deviceLabel(for: event.deviceId))
                     .font(.caption2)
-                    .foregroundColor(.secondary.opacity(0.7))
+                    .foregroundColor(.pink.opacity(0.8))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Color(.tertiarySystemBackground))
+                    .background(Color.pink.opacity(0.08))
                     .cornerRadius(6)
             }
         }

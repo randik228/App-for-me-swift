@@ -24,7 +24,7 @@ struct DashboardView: View {
                         Button {
                             Task {
                                 await viewModel.loadEvents()
-                                await reviewVM.load(deviceId: viewModel.trackedDeviceId)
+                                await reviewVM.load(deviceId: viewModel.partnerDeviceId)
                             }
                         } label: {
                             ZStack {
@@ -46,7 +46,6 @@ struct DashboardView: View {
 
                     TopSummaryCard(
                         daysTogether: viewModel.daysTogether,
-                        deviceName: viewModel.trackedDeviceDisplayName,
                         latestBalance: viewModel.latestHeartsBalance,
                         latestStreak: viewModel.latestStreak
                     )
@@ -129,7 +128,7 @@ struct DashboardView: View {
                                 Text(err)
                                     .font(.footnote).foregroundColor(.secondary)
                                 Button("Повторить") {
-                                    Task { await reviewVM.load(deviceId: viewModel.trackedDeviceId) }
+                                    Task { await reviewVM.load(deviceId: viewModel.partnerDeviceId) }
                                 }
                                 .buttonStyle(.bordered).padding(.top, 4)
                             }
@@ -160,13 +159,13 @@ struct DashboardView: View {
                                         onApprove: {
                                             Task {
                                                 await reviewVM.approve(t)
-                                                await reviewVM.load(deviceId: viewModel.trackedDeviceId)
+                                                await reviewVM.load(deviceId: viewModel.partnerDeviceId)
                                             }
                                         },
                                         onReject: {
                                             Task {
                                                 await reviewVM.reject(t)
-                                                await reviewVM.load(deviceId: viewModel.trackedDeviceId)
+                                                await reviewVM.load(deviceId: viewModel.partnerDeviceId)
                                             }
                                         }
                                     )
@@ -184,9 +183,10 @@ struct DashboardView: View {
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .navigationBarHidden(true)
             .task {
-                await reviewVM.load(deviceId: viewModel.trackedDeviceId)
+                viewModel.refreshPartnerDeviceId()
+                await reviewVM.load(deviceId: viewModel.partnerDeviceId)
             }
-            .onChange(of: viewModel.trackedDeviceId) { _, newId in
+            .onChange(of: viewModel.partnerDeviceId) { _, newId in
                 Task { await reviewVM.load(deviceId: newId) }
             }
         }
@@ -256,9 +256,10 @@ private struct ColoredIconLabelStyle: LabelStyle {
 
 struct TopSummaryCard: View {
     let daysTogether: Int
-    let deviceName: String
     let latestBalance: Int?
     let latestStreak: Int?
+
+    @EnvironmentObject var pairSession: PairSession
 
     var body: some View {
         VStack(spacing: 0) {
@@ -340,16 +341,16 @@ struct TopSummaryCard: View {
                     .fill(Color.white.opacity(0.15))
                     .frame(width: 1, height: 36)
 
-                // Устройство
+                // Статус пары
                 VStack(spacing: 4) {
-                    Image(systemName: "iphone")
+                    Image(systemName: pairSession.partnerConnected ? "heart.circle.fill" : "clock.fill")
                         .font(.subheadline)
-                        .foregroundColor(.blue.opacity(0.9))
-                    Text(deviceName)
+                        .foregroundColor(pairSession.partnerConnected ? .green.opacity(0.9) : .yellow.opacity(0.9))
+                    Text(pairSession.partnerConnected ? "Активна" : "Ожидание")
                         .font(.caption.bold())
                         .foregroundColor(.white)
                         .lineLimit(1)
-                    Text("устройство")
+                    Text("пара")
                         .font(.caption2)
                         .foregroundColor(.white.opacity(0.6))
                 }
@@ -403,7 +404,7 @@ struct EventMiniCard: View {
                     Text(event.formattedCreatedAt)
                         .font(.caption2).foregroundColor(.secondary)
                     Spacer()
-                    Text(viewModel.deviceName(for: event.deviceId))
+                    Text(viewModel.deviceLabel(for: event.deviceId))
                         .font(.caption2).foregroundColor(.secondary)
                 }
             }
@@ -587,7 +588,7 @@ struct SmallEventRow: View {
                     Text(event.formattedCreatedAt)
                         .font(.caption2).foregroundColor(.secondary)
                     Spacer()
-                    Text(viewModel.deviceName(for: event.deviceId))
+                    Text(viewModel.deviceLabel(for: event.deviceId))
                         .font(.caption2).foregroundColor(.secondary)
                 }
             }

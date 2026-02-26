@@ -19,12 +19,12 @@ final class FetchEventsOperation: Operation, @unchecked Sendable {
         Task {
             do {
                 let events = try await SupabaseClient.shared.fetchEvents(limit: 100)
-                let trackedDeviceId = UserDefaults.standard.string(forKey: "trackedDeviceId")
-                print("🧩 FetchEventsOperation: fetched \(events.count) events, trackedId = \(trackedDeviceId ?? "nil")")
+                let deviceId = UserDefaults.standard.string(forKey: "deviceId")
+                print("🧩 FetchEventsOperation: fetched \(events.count) events, myDeviceId = \(deviceId ?? "nil")")
 
                 NotificationsManager.shared.handleNewEvents(
                     events,
-                    trackedDeviceId: trackedDeviceId
+                    trackedDeviceId: deviceId
                 )
             } catch {
                 print("❌ FetchEventsOperation error: \(error)")

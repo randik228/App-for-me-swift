@@ -192,18 +192,15 @@ struct AchievementsScreen: View {
     @EnvironmentObject var eventsViewModel: EventsViewModel
     @StateObject private var viewModel = AchievementsViewModel()
 
-    @State private var selectedDeviceId: String? = nil
     @State private var editingAchievement: AchievementDTO?
 
-    private var effectiveDeviceId: String? {
-        selectedDeviceId ?? eventsViewModel.trackedDeviceId ?? eventsViewModel.allDeviceIds.first
+    private var effectiveDeviceId: String {
+        eventsViewModel.myDeviceId
     }
 
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
-                devicePicker
-
                 Group {
                     if viewModel.isLoading {
                         ProgressView("Загружаем достижения...")
@@ -216,9 +213,7 @@ struct AchievementsScreen: View {
                                 .foregroundColor(.red)
                                 .multilineTextAlignment(.center)
                             Button("Повторить") {
-                                if let dev = effectiveDeviceId {
-                                    Task { await viewModel.load(deviceId: dev) }
-                                }
+                                Task { await viewModel.load(deviceId: effectiveDeviceId) }
                             }
                             .padding(.top, 6)
                         }
@@ -237,45 +232,32 @@ struct AchievementsScreen: View {
                             ProgressView()
                         }
                         Button {
-                            if let dev = effectiveDeviceId {
-                                let new = AchievementDTO(
-                                    id: UUID().uuidString,
-                                    deviceId: dev,
-                                    title: "",
-                                    description: nil,
-                                    enabled: true,
-                                    unlockDays: 0,
-                                    photoPaths: [],
-                                    createdAt: Date(),
-                                    updatedAt: Date()
-                                )
-                                editingAchievement = new
-                            }
+                            let new = AchievementDTO(
+                                id: UUID().uuidString,
+                                deviceId: effectiveDeviceId,
+                                title: "",
+                                description: nil,
+                                enabled: true,
+                                unlockDays: 0,
+                                photoPaths: [],
+                                createdAt: Date(),
+                                updatedAt: Date()
+                            )
+                            editingAchievement = new
                         } label: {
                             Image(systemName: "plus")
                         }
-                        .disabled(effectiveDeviceId == nil)
 
                         Button {
-                            if let dev = effectiveDeviceId {
-                                Task { await viewModel.load(deviceId: dev) }
-                            }
+                            Task { await viewModel.load(deviceId: effectiveDeviceId) }
                         } label: {
                             Image(systemName: "arrow.clockwise")
                         }
-                        .disabled(effectiveDeviceId == nil)
                     }
                 }
             }
             .task {
-                if let dev = effectiveDeviceId {
-                    await viewModel.load(deviceId: dev)
-                }
-            }
-            .onChange(of: selectedDeviceId) { _, newId in
-                if let dev = newId {
-                    Task { await viewModel.load(deviceId: dev) }
-                }
+                await viewModel.load(deviceId: effectiveDeviceId)
             }
             .sheet(item: $editingAchievement) { ach in
                 AchievementEditSheet(
@@ -305,54 +287,23 @@ struct AchievementsScreen: View {
     // MARK: - Subviews
 
     @ViewBuilder
-    private var devicePicker: some View {
-        if eventsViewModel.allDeviceIds.isEmpty {
-            Text("Пока нет устройств.\nОткрой её приложение, чтобы появились события и устройства.")
-                .font(.footnote)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding()
-        } else {
-            Picker(
-                "Устройство",
-                selection: Binding(
-                    get: { effectiveDeviceId ?? eventsViewModel.allDeviceIds.first ?? "" },
-                    set: { newValue in selectedDeviceId = newValue }
-                )
-            ) {
-                ForEach(eventsViewModel.allDeviceIds, id: \.self) { id in
-                    Text(eventsViewModel.deviceName(for: id)).tag(id)
-                }
-            }
-            .pickerStyle(.menu)
-            .padding([.horizontal, .top])
-        }
-    }
-
-    @ViewBuilder
     private var achievementsList: some View {
-        if let dev = effectiveDeviceId {
-            List {
-                ForEach(viewModel.achievements.filter { $0.deviceId == dev }, id: \.id) { a in
-                    AchievementRowView(
-                        achievement: a,
-                        previewURL: a.photoPaths.first.flatMap { getThumbnailPreviewURL(for: $0, publicURL: viewModel.publicURL) }
-                    )
-                    .contentShape(Rectangle())
-                    .onTapGesture { editingAchievement = a }
-                }
-                .onDelete { indexSet in
-                    for index in indexSet {
-                        let a = viewModel.achievements.filter { $0.deviceId == dev }[index]
-                        Task { await viewModel.delete(achievementId: a.id, deviceId: dev) }
-                    }
+        List {
+            ForEach(viewModel.achievements.filter { $0.deviceId == effectiveDeviceId }, id: \.id) { a in
+                AchievementRowView(
+                    achievement: a,
+                    previewURL: a.photoPaths.first.flatMap { getThumbnailPreviewURL(for: $0, publicURL: viewModel.publicURL) }
+                )
+                .contentShape(Rectangle())
+                .onTapGesture { editingAchievement = a }
+            }
+            .onDelete { indexSet in
+                let filtered = viewModel.achievements.filter { $0.deviceId == effectiveDeviceId }
+                for index in indexSet {
+                    let a = filtered[index]
+                    Task { await viewModel.delete(achievementId: a.id, deviceId: effectiveDeviceId) }
                 }
             }
-        } else {
-            Text("Нет выбранного устройства.")
-                .font(.footnote)
-                .foregroundColor(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
     
@@ -476,13 +427,14 @@ struct AchievementEditSheet: View {
                 Section(header: Text("Основное")) {
                     TextField("Название", text: $achievement.title)
                     TextField("Описание", text: Binding($achievement.description, replacingNilWith: ""))
-                    Stepper(value: $achievement.unlockDays, in: 0...10_000) {
-                        HStack {
-                            Text("Цель (дней)")
-                            Spacer()
-                            Text("\(achievement.unlockDays)")
-                                .foregroundColor(.secondary)
-                        }
+                    HStack {
+                        Text("Цель (дней)")
+                        Spacer()
+                        TextField("0", value: $achievement.unlockDays, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
+                            .foregroundColor(.secondary)
                     }
                     Toggle("Включено", isOn: $achievement.enabled)
                 }

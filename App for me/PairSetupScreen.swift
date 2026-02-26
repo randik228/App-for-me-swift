@@ -45,7 +45,6 @@ struct PairSetupScreen: View {
         }
         .onChange(of: viewModel.isActivated) {
             if viewModel.isActivated, let pair = viewModel.pair {
-                // Автоматически переходим в приложение при активации пары
                 pairSession.pairId = pair.id
                 pairSession.isConnected = true
                 pairSession.partnerConnected = true
@@ -53,6 +52,14 @@ struct PairSetupScreen: View {
                 if let partnerUid = pair.partnerUserId {
                     pairSession.partnerUserId = partnerUid
                 }
+                // Определяем deviceId партнёра
+                let myDeviceId = UserDefaults.standard.string(forKey: "deviceId") ?? ""
+                if pair.ownerDeviceId == myDeviceId {
+                    pairSession.partnerDeviceId = pair.partnerDeviceId
+                } else {
+                    pairSession.partnerDeviceId = pair.ownerDeviceId
+                }
+                print("📍 PairSetupScreen: partnerDeviceId = \(pairSession.partnerDeviceId ?? "nil")")
             }
         }
         .navigationBarHidden(true)
@@ -177,6 +184,8 @@ struct PairSetupScreen: View {
                     if let partnerUid = pair.partnerUserId {
                         pairSession.partnerUserId = partnerUid
                     }
+                    let myDeviceId = UserDefaults.standard.string(forKey: "deviceId") ?? ""
+                    pairSession.partnerDeviceId = (pair.ownerDeviceId == myDeviceId) ? pair.partnerDeviceId : pair.ownerDeviceId
                 } else {
                     // Заходим с ограниченным доступом — пара ещё не подключена
                     pairSession.isConnected = true

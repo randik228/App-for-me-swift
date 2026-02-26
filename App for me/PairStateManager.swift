@@ -63,6 +63,42 @@ final class PairStateManager: ObservableObject {
                 isPairActive = pair.partnerUserId != nil || pair.activatedAt != nil
                 UserDefaults.standard.set(isPairActive, forKey: "pair_partner_connected")
 
+                // Определяем кто я по userId (UUID — надёжное совпадение)
+                let myUserId = UserDefaults.standard.string(forKey: "pair_user_id") ?? ""
+                print("📍 PairStateManager.load: myUserId=\(myUserId)")
+                print("📍 PairStateManager.load: ownerUserId=\(pair.ownerUserId ?? "nil") ownerDevice=\(pair.ownerDeviceId ?? "nil")")
+                print("📍 PairStateManager.load: partnerUserId=\(pair.partnerUserId ?? "nil") partnerDevice=\(pair.partnerDeviceId ?? "nil")")
+
+                let iAmOwner = !myUserId.isEmpty && pair.ownerUserId?.lowercased() == myUserId.lowercased()
+                let iAmPartner = !myUserId.isEmpty && pair.partnerUserId?.lowercased() == myUserId.lowercased()
+
+                let myDeviceIdInPair: String
+                let partnerDeviceIdInPair: String
+
+                if iAmOwner {
+                    myDeviceIdInPair = pair.ownerDeviceId ?? ""
+                    partnerDeviceIdInPair = pair.partnerDeviceId ?? ""
+                } else if iAmPartner {
+                    myDeviceIdInPair = pair.partnerDeviceId ?? ""
+                    partnerDeviceIdInPair = pair.ownerDeviceId ?? ""
+                } else {
+                    // userId не совпал — оставляем как есть (не перезаписываем)
+                    print("⚠️ PairStateManager.load: не удалось определить роль по userId")
+                    myDeviceIdInPair = ""
+                    partnerDeviceIdInPair = ""
+                }
+
+                if !myDeviceIdInPair.isEmpty {
+                    UserDefaults.standard.set(myDeviceIdInPair, forKey: "pair_my_device_id")
+                    print("📍 PairStateManager: myEventDeviceId=\(myDeviceIdInPair)")
+                }
+                if !partnerDeviceIdInPair.isEmpty {
+                    UserDefaults.standard.set(partnerDeviceIdInPair, forKey: "pair_partner_device_id")
+                    print("📍 PairStateManager: partnerDeviceId=\(partnerDeviceIdInPair)")
+                }
+
+                NotificationCenter.default.post(name: .partnerDeviceIdUpdated, object: nil)
+
                 // Показываем промпт заполнения профиля один раз
                 if isPairActive && !wasActive {
                     let shown = UserDefaults.standard.bool(forKey: profilePromptShownKey)
@@ -119,6 +155,26 @@ final class PairStateManager: ObservableObject {
                 if active && !isPairActive {
                     isPairActive = true
                     UserDefaults.standard.set(true, forKey: "pair_partner_connected")
+
+                    // Определяем роль по userId
+                    let myUserId = UserDefaults.standard.string(forKey: "pair_user_id") ?? ""
+                    let iAmOwner = !myUserId.isEmpty && pair.ownerUserId?.lowercased() == myUserId.lowercased()
+                    if iAmOwner {
+                        if let pdid = pair.partnerDeviceId, !pdid.isEmpty {
+                            UserDefaults.standard.set(pdid, forKey: "pair_partner_device_id")
+                        }
+                        if let mdid = pair.ownerDeviceId, !mdid.isEmpty {
+                            UserDefaults.standard.set(mdid, forKey: "pair_my_device_id")
+                        }
+                    } else {
+                        if let odid = pair.ownerDeviceId, !odid.isEmpty {
+                            UserDefaults.standard.set(odid, forKey: "pair_partner_device_id")
+                        }
+                        if let pdid = pair.partnerDeviceId, !pdid.isEmpty {
+                            UserDefaults.standard.set(pdid, forKey: "pair_my_device_id")
+                        }
+                    }
+                    NotificationCenter.default.post(name: .partnerDeviceIdUpdated, object: nil)
                     stopPolling()
                     // Загружаем профили
                     await load()
@@ -233,4 +289,5 @@ final class PairStateManager: ObservableObject {
 
 extension Notification.Name {
     static let openProfileScreen = Notification.Name("openProfileScreen")
+    static let partnerDeviceIdUpdated = Notification.Name("partnerDeviceIdUpdated")
 }

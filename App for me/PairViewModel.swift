@@ -137,8 +137,10 @@ final class PairViewModel: ObservableObject {
             
             UserDefaults.standard.set(foundPair.id, forKey: "pair_id")
             
-            // Сохраняем ownerUserId как partnerUserId (с точки зрения партнёра, owner — это "партнёр")
+            // Сохраняем ownerUserId и ownerDeviceId как партнёрские данные
             session?.partnerUserId = foundPair.ownerUserId
+            session?.partnerDeviceId = foundPair.ownerDeviceId
+            print("📍 PairViewModel.joinPairByCode: partnerDeviceId=\(foundPair.ownerDeviceId ?? "nil")")
             
             if updatedPair.activatedAt != nil {
                 self.isActivated = true
@@ -182,10 +184,17 @@ final class PairViewModel: ObservableObject {
                         self.isActivated = true
                         UserDefaults.standard.set(true, forKey: "pair_activated")
                         
-                        // Сохраняем partnerUserId в сессию
+                        // Сохраняем partnerUserId и partnerDeviceId в сессию
                         if let partnerUid = updatedPair.partnerUserId {
                             session?.partnerUserId = partnerUid
                         }
+                        let myDeviceId = UserDefaults.standard.string(forKey: "deviceId") ?? ""
+                        if updatedPair.ownerDeviceId == myDeviceId {
+                            session?.partnerDeviceId = updatedPair.partnerDeviceId
+                        } else {
+                            session?.partnerDeviceId = updatedPair.ownerDeviceId
+                        }
+                        print("📍 PairViewModel.checkActivation: partnerDeviceId=\(session?.partnerDeviceId ?? "nil")")
                         
                         stopPollingActivation()
                     }

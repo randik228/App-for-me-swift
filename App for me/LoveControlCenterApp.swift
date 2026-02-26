@@ -205,6 +205,16 @@ struct LoveControlCenterApp: App {
                     pairSession.pairId = savedPairId
                     pairSession.isConnected = true
                     pairSession.partnerConnected = partnerConnected
+                }
+                // Загружаем пару из БД — это обновит partnerDeviceId
+                await pairState.load()
+                // Обновляем partnerDeviceId в eventsViewModel
+                await MainActor.run {
+                    eventsViewModel.refreshPartnerDeviceId()
+                }
+                // Загружаем события
+                await eventsViewModel.loadEvents()
+                await MainActor.run {
                     isCheckingPair = false
                     appReady = true
                 }

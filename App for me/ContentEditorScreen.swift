@@ -16,23 +16,32 @@ enum ContentSection: String, CaseIterable, Identifiable {
 struct ContentEditorScreen: View {
 
     @EnvironmentObject var viewModel: EventsViewModel
+    @EnvironmentObject var pairState: PairStateManager
 
     @State private var selectedSection: ContentSection = .store
-    @State private var selectedDeviceId: String? = nil
 
-    /// Устройство, для которого реально редактируем контент
+    /// Устройство партнёра для редактирования контента
+    /// Смотрим сначала в PairStateManager.currentPair, затем в UserDefaults
     private var effectiveDeviceId: String? {
-        selectedDeviceId
-        ?? viewModel.trackedDeviceId
-        ?? viewModel.allDeviceIds.first
+        let myDeviceId = UserDefaults.standard.string(forKey: "deviceId") ?? ""
+
+        // Из актуальной пары
+        if let pair = pairState.currentPair {
+            if pair.ownerDeviceId == myDeviceId {
+                return pair.partnerDeviceId
+            } else {
+                return pair.ownerDeviceId
+            }
+        }
+
+        // Fallback: из UserDefaults (сохранено ранее)
+        let saved = UserDefaults.standard.string(forKey: "pair_partner_device_id")
+        return (saved?.isEmpty == false) ? saved : nil
     }
 
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
-
-                // ------------ выбор устройства -------------
-                devicePicker
 
                 // ------------ выбор раздела -------------
                 Picker("Раздел", selection: $selectedSection) {
@@ -50,39 +59,6 @@ struct ContentEditorScreen: View {
                 contentEditor
             }
             .navigationTitle("Контент")
-            .onAppear {
-                if selectedDeviceId == nil {
-                    selectedDeviceId = viewModel.trackedDeviceId ?? viewModel.allDeviceIds.first
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var devicePicker: some View {
-        if viewModel.allDeviceIds.isEmpty {
-            Text("Пока нет устройств.\nОткрой её приложение, чтобы появились события и устройства.")
-                .font(.footnote)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding()
-        } else {
-            Picker(
-                "Устройство",
-                selection: Binding(
-                    get: { effectiveDeviceId ?? "" },
-                    set: { newValue in
-                        selectedDeviceId = newValue
-                    }
-                )
-            ) {
-                ForEach(viewModel.allDeviceIds, id: \.self) { id in
-                    Text(viewModel.deviceName(for: id))
-                        .tag(id)
-                }
-            }
-            .pickerStyle(.menu)
-            .padding([.horizontal, .top])
         }
     }
 
@@ -98,10 +74,19 @@ struct ContentEditorScreen: View {
                 TasksEditorView(deviceId: deviceId)
             }
         } else {
-            Text("Нет выбранного устройства для редактирования контента.")
-                .font(.footnote)
-                .foregroundColor(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 16) {
+                Image(systemName: "iphone.gen2.slash")
+                    .font(.system(size: 48))
+                    .foregroundColor(.secondary)
+                Text("Партнёр не подключён")
+                    .font(.headline)
+                Text("Контент можно редактировать только после того, как партнёр подключится к паре")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
