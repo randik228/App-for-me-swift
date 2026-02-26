@@ -300,6 +300,33 @@ struct LoginAccountSheet: View {
         } message: {
             Text(alertMessage)
         }
+        // Диалог: "Данных для аккаунта не найдено — привязать текущие?"
+        .alert("Данные не найдены", isPresented: $auth.showLinkCurrentDataDialog) {
+            Button("Привязать") {
+                Task { await auth.confirmLinkCurrentData() }
+                dismiss()
+            }
+            Button("Отмена", role: .cancel) {
+                auth.cancelLinkCurrentData()
+                dismiss()
+            }
+        } message: {
+            Text("Данных для этого аккаунта не найдено. Привязать текущие данные устройства к этому аккаунту?")
+        }
+        // Диалог: "Устройство привязано к другому аккаунту — конфликт"
+        .alert("Конфликт аккаунтов", isPresented: $auth.showConflictDialog) {
+            Button("Выйти из аккаунта", role: .destructive) {
+                Task { await auth.signOut() }
+                auth.showConflictDialog = false
+                dismiss()
+            }
+            Button("Продолжить как гость", role: .cancel) {
+                auth.showConflictDialog = false
+                dismiss()
+            }
+        } message: {
+            Text("Это устройство уже привязано к другому аккаунту. Войти в новый аккаунт или остаться в текущем?")
+        }
         // Модалка "Забыли пароль?"
         .alert("Восстановление пароля", isPresented: $showForgotPassword) {
             TextField("Email", text: $resetEmail)

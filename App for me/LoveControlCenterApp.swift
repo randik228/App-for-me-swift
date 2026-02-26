@@ -31,6 +31,23 @@ struct LoveControlCenterApp: App {
                     print("🔐 LoveControlCenterApp: получено уведомление showResetPassword")
                     showResetPasswordScreenViaUIKit()
                 }
+                .onReceive(NotificationCenter.default.publisher(
+                    for: AuthManager.restoreDataNotification)
+                ) { _ in
+                    guard !authManager.isSigningOut else {
+                        print("🔄 restoreDataNotification: игнорируем — идёт signOut")
+                        return
+                    }
+                    print("🔄 LoveControlCenterApp: restoreDataNotification — перезагружаем стейт")
+                    Task {
+                        await MainActor.run {
+                            isCheckingPair = true
+                            appReady = false
+                        }
+                        try? await Task.sleep(nanoseconds: 300_000_000)
+                        await reinitializeFromDefaults()
+                    }
+                }
                 .onChange(of: authManager.showResetPasswordScreen) { _, newValue in
                     // Оставляем onChange как резервный канал, но основной — Notification
                     guard newValue else { return }
@@ -169,16 +186,61 @@ struct LoveControlCenterApp: App {
     }
 
     private func initializeApp() async {
+        guard !authManager.isSigningOut else {
+            print("⚠️ initializeApp: пропускаем — идёт signOut")
+            return
+        }
+        let defaults = UserDefaults.standard
+
         // 1. Проверяем текущую сессию ПЕРЕД любыми действиями
         let currentSession = try? await SupabaseClient.shared.client.auth.session
-
-        // Если сессия есть и пользователь НЕ анонимный — это либо recovery, либо реальный логин
-        // В обоих случаях НЕ трогаем сессию — не вызываем signInAnonymously
         let hasRealSession = currentSession != nil && !(currentSession?.user.isAnonymous ?? true)
 
         if hasRealSession {
-            print("ℹ️ initializeApp: есть реальная сессия userId=\(currentSession?.user.id.uuidString ?? "?"), пропускаем signInAnonymously")
-            // authStateChanges в AuthManager сам обработает .passwordRecovery если нужно
+            let authUserId = currentSession?.user.id.uuidString.lowercased() ?? ""
+            print("ℹ️ initializeApp: есть реальная сессия authUserId=\(authUserId), пропускаем signInAnonymously")
+
+            // Если есть локальный pair_user_id — пробуем привязать auth_user_id к нему
+            let localAppUserId = defaults.string(forKey: "pair_user_id") ?? ""
+            let alreadyLinked = defaults.string(forKey: "auth_user_id_linked") ?? ""
+
+            if !localAppUserId.isEmpty && !authUserId.isEmpty && alreadyLinked != authUserId {
+                print("🔗 initializeApp: привязываем authUserId к localAppUserId=\(localAppUserId)")
+                let deviceId = defaults.string(forKey: "deviceId") ?? ""
+                try? await AuthManager.shared.linkAuthToLocalAppUser(
+                    localAppUserId: localAppUserId,
+                    authUserId: authUserId,
+                    deviceId: deviceId
+                )
+            }
+
+            // Пробуем восстановить данные по auth_user_id если pairId ещё не сохранён
+            let savedPairId = defaults.string(forKey: "pair_id") ?? ""
+            if savedPairId.isEmpty && !authUserId.isEmpty {
+                print("🔄 initializeApp: pairId нет локально — ищем по authUserId в БД")
+                if let record = try? await AuthManager.shared.fetchAppUserByAuthIdPublic(authUserId: authUserId) {
+                    print("✅ initializeApp: найден appUser=\(record.id), pairId=\(record.pairId ?? "nil"), role=\(record.role ?? "nil")")
+                    // Сохраняем role/gender
+                    if let role = record.role, !role.isEmpty {
+                        defaults.set(role, forKey: "pair_selected_gender")
+                        defaults.set(role, forKey: "selected_gender")
+                        await MainActor.run { pairSession.selectedGender = role }
+                        print("✅ initializeApp: selectedGender=\(role)")
+                    }
+                    // Сохраняем userId
+                    defaults.set(record.id, forKey: "pair_user_id")
+                    await MainActor.run { pairSession.userId = record.id }
+                    // Сохраняем пару если нашли
+                    if let pairId = record.pairId, !pairId.isEmpty {
+                        defaults.set(pairId, forKey: "pair_id")
+                        defaults.set(true, forKey: "pair_is_connected")
+                        if let partnerDeviceId = record.partnerDeviceId {
+                            defaults.set(partnerDeviceId, forKey: "pair_partner_device_id")
+                        }
+                        defaults.set(record.partnerConnected, forKey: "pair_partner_connected")
+                    }
+                }
+            }
         } else {
             // Нет сессии или анонимная — делаем обычный anonymous sign-in
             do {
@@ -188,9 +250,8 @@ struct LoveControlCenterApp: App {
                 print("⚠️ Anonymous sign-in failed: \(error.localizedDescription)")
             }
         }
-        
+
         // 2. Проверяем, есть ли пара локально в UserDefaults
-        let defaults = UserDefaults.standard
         if let savedPairId = defaults.string(forKey: "pair_id"),
            !savedPairId.isEmpty {
             print("🔗 Пара найдена локально: \(savedPairId)")
@@ -206,13 +267,10 @@ struct LoveControlCenterApp: App {
                     pairSession.isConnected = true
                     pairSession.partnerConnected = partnerConnected
                 }
-                // Загружаем пару из БД — это обновит partnerDeviceId
                 await pairState.load()
-                // Обновляем partnerDeviceId в eventsViewModel
                 await MainActor.run {
                     eventsViewModel.refreshPartnerDeviceId()
                 }
-                // Загружаем события
                 await eventsViewModel.loadEvents()
                 await MainActor.run {
                     isCheckingPair = false
@@ -230,10 +288,99 @@ struct LoveControlCenterApp: App {
             }
         }
 
-        // 3. Если пары нет локально - нужно загрузить через PairSetupScreen
+        // 3. Если пары нет локально — показываем onboarding
         await MainActor.run {
             isCheckingPair = false
             appReady = true
+        }
+    }
+
+    /// Перезагружает стейт приложения из UserDefaults — без повторного auth
+    /// Вызывается после restoreUserData при входе с нового устройства
+    private func reinitializeFromDefaults() async {
+        guard !authManager.isSigningOut else {
+            print("⚠️ reinitializeFromDefaults: пропускаем — идёт signOut")
+            return
+        }
+        let defaults = UserDefaults.standard
+        print("🔄 reinitializeFromDefaults: начало")
+
+        var savedPairId = defaults.string(forKey: "pair_id") ?? ""
+        var isConnected = defaults.bool(forKey: "pair_is_connected")
+        var partnerConnected = defaults.bool(forKey: "pair_partner_connected")
+        let savedUserId = defaults.string(forKey: "pair_user_id") ?? ""
+        var savedGender = defaults.string(forKey: "pair_selected_gender")
+            ?? defaults.string(forKey: "selected_gender") ?? ""
+
+        print("🔄 reinitializeFromDefaults: pairId=\(savedPairId), gender=\(savedGender), isConnected=\(isConnected), userId=\(savedUserId)")
+
+        // Если пара не найдена локально — ищем в БД по auth_user_id
+        if savedPairId.isEmpty {
+            if let authUserId = try? await SupabaseClient.shared.client.auth.session.user.id.uuidString.lowercased(),
+               !authUserId.isEmpty {
+                print("🔄 reinitializeFromDefaults: pairId пустой — ищем по authUserId=\(authUserId)")
+                if let record = try? await AuthManager.shared.fetchAppUserByAuthIdPublic(authUserId: authUserId) {
+                    print("✅ reinitializeFromDefaults: найден appUser=\(record.id), pairId=\(record.pairId ?? "nil"), role=\(record.role ?? "nil")")
+
+                    // Обновляем локальные переменные
+                    if let role = record.role, !role.isEmpty {
+                        savedGender = role
+                        defaults.set(role, forKey: "pair_selected_gender")
+                        defaults.set(role, forKey: "selected_gender")
+                    }
+                    defaults.set(record.id, forKey: "pair_user_id")
+
+                    if let pairId = record.pairId, !pairId.isEmpty {
+                        savedPairId = pairId
+                        isConnected = true
+                        partnerConnected = record.partnerConnected
+                        defaults.set(pairId, forKey: "pair_id")
+                        defaults.set(true, forKey: "pair_is_connected")
+                        defaults.set(record.partnerConnected, forKey: "pair_partner_connected")
+                        if let partnerDeviceId = record.partnerDeviceId {
+                            defaults.set(partnerDeviceId, forKey: "pair_partner_device_id")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Устанавливаем гендер и userId СРАЗУ
+        await MainActor.run {
+            if !savedGender.isEmpty {
+                pairSession.selectedGender = savedGender
+                print("✅ reinitializeFromDefaults: selectedGender=\(savedGender)")
+            }
+            let uid = defaults.string(forKey: "pair_user_id") ?? ""
+            if !uid.isEmpty { pairSession.userId = uid }
+        }
+
+        if !savedPairId.isEmpty && isConnected {
+            await MainActor.run {
+                pairSession.pairId = savedPairId
+                pairSession.isConnected = true
+                pairSession.partnerConnected = partnerConnected
+            }
+            await pairState.load()
+            await MainActor.run { eventsViewModel.refreshPartnerDeviceId() }
+            await eventsViewModel.loadEvents()
+            await MainActor.run {
+                isCheckingPair = false
+                appReady = true
+            }
+            print("✅ reinitializeFromDefaults: пара загружена → приложение")
+        } else if !savedGender.isEmpty {
+            await MainActor.run {
+                isCheckingPair = false
+                appReady = true
+            }
+            print("✅ reinitializeFromDefaults: гендер есть, пары нет → PairSetupScreen")
+        } else {
+            await MainActor.run {
+                isCheckingPair = false
+                appReady = true
+            }
+            print("⚠️ reinitializeFromDefaults: нет данных → PairGenderSelectionScreen")
         }
     }
 }

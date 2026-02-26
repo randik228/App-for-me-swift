@@ -14,6 +14,7 @@ struct SettingsScreen: View {
     @EnvironmentObject var viewModel: EventsViewModel
     @EnvironmentObject var themeManager: ThemeManager
     @EnvironmentObject var pairState: PairStateManager
+    @EnvironmentObject var pairSession: PairSession
     @ObservedObject private var auth = AuthManager.shared
     @State private var localNames: [String: String] = [:]
     @State private var showProfile = false
@@ -21,6 +22,7 @@ struct SettingsScreen: View {
     @State private var copiedCode = false
     @State private var showRegister = false
     @State private var showLogin = false
+    @State private var showSignOutConfirm = false
 
     var body: some View {
         NavigationView {
@@ -59,7 +61,7 @@ struct SettingsScreen: View {
                         }
                     } else {
                         Button(role: .destructive) {
-                            Task { await auth.signOut() }
+                            showSignOutConfirm = true
                         } label: {
                             Label("Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right")
                         }
@@ -167,15 +169,10 @@ struct SettingsScreen: View {
                 }
             }
             .navigationTitle("Настройки")
-            .sheet(isPresented: $showRegister) {
-                RegisterAccountSheet()
-            }
-            .sheet(isPresented: $showLogin) {
-                LoginAccountSheet()
-            }
+            .sheet(isPresented: $showRegister) { RegisterAccountSheet() }
+            .sheet(isPresented: $showLogin) { LoginAccountSheet() }
             .sheet(isPresented: $showProfile) {
-                ProfileScreen()
-                    .environmentObject(pairState)
+                ProfileScreen().environmentObject(pairState)
             }
             .sheet(isPresented: $showCommands) {
                 NavigationView {
@@ -187,6 +184,17 @@ struct SettingsScreen: View {
                             }
                         }
                 }
+            }
+            .confirmationDialog("Выйти из аккаунта?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
+                Button("Выйти", role: .destructive) {
+                    Task {
+                        await auth.signOut()
+                        pairSession.resetGenderAndPair()
+                    }
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Данные пары останутся на устройстве, но для входа потребуется снова авторизоваться.")
             }
             .onAppear { }
         }

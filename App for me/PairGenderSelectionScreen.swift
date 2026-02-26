@@ -6,6 +6,7 @@ struct PairGenderSelectionScreen: View {
     @State private var selectedGender: String? = nil
     @State private var showAnimation = false
     @State private var shouldProceed = false
+    @State private var showLogin = false
     
     var body: some View {
         ZStack {
@@ -138,6 +139,29 @@ struct PairGenderSelectionScreen: View {
                         .foregroundColor(.gray)
                         .multilineTextAlignment(.center)
                         .padding(.top, 8)
+
+                    // Кнопка входа в существующий аккаунт
+                    Button {
+                        showLogin = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "person.crop.circle.badge.checkmark")
+                                .font(.system(size: 14))
+                            Text("У меня уже есть аккаунт")
+                                .font(.system(size: 14, weight: .medium))
+                        }
+                        .foregroundColor(.secondary)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 20)
+                        .background(
+                            Capsule()
+                                .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
+                        )
+                    }
+                    .padding(.top, 4)
+                    .sheet(isPresented: $showLogin) {
+                        LoginAccountSheet()
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 30)

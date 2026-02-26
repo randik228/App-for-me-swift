@@ -105,14 +105,23 @@ final class PairSession: ObservableObject {
         partnerDeviceId = nil
         isConnected = false
         partnerConnected = false
-        UserDefaults.standard.removeObject(forKey: "pair_selected_gender")
-        UserDefaults.standard.removeObject(forKey: "pair_id")
-        UserDefaults.standard.removeObject(forKey: "pair_member_id")
-        UserDefaults.standard.removeObject(forKey: "pair_user_id")
-        UserDefaults.standard.removeObject(forKey: "pair_partner_user_id")
-        UserDefaults.standard.removeObject(forKey: "pair_partner_device_id")
-        UserDefaults.standard.removeObject(forKey: "pair_is_connected")
-        UserDefaults.standard.removeObject(forKey: "pair_partner_connected")
+        let defaults = UserDefaults.standard
+        // Очищаем ВСЕ варианты ключей гендера
+        defaults.removeObject(forKey: "pair_selected_gender")
+        defaults.removeObject(forKey: "selected_gender")
+        // Очищаем данные пары
+        defaults.removeObject(forKey: "pair_id")
+        defaults.removeObject(forKey: "pair_member_id")
+        defaults.removeObject(forKey: "pair_user_id")
+        defaults.removeObject(forKey: "pair_partner_user_id")
+        defaults.removeObject(forKey: "pair_partner_device_id")
+        defaults.removeObject(forKey: "pair_is_connected")
+        defaults.removeObject(forKey: "pair_partner_connected")
+        defaults.removeObject(forKey: "pair_invite_code")
+        // Очищаем auth привязку
+        defaults.removeObject(forKey: "auth_user_id_linked")
+        defaults.removeObject(forKey: "auth_linked_email")
+        defaults.set(false, forKey: "auth_is_linked")
         print("📍 PairSession: сброс пола и пары")
     }
 }

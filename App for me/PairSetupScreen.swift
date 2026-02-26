@@ -355,9 +355,25 @@ struct PairSetupScreen: View {
     
     private func initializeDeviceAndUser() async {
         let defaults = UserDefaults.standard
-        deviceId = defaults.string(forKey: "deviceId") ?? { let id = UUID().uuidString; defaults.set(id, forKey: "deviceId"); return id }()
-        do { userId = try await SupabaseClient.shared.client.auth.session.user.id.uuidString }
-        catch { print("❌ Error: \(error)") }
+        // Получаем или генерируем deviceId
+        if let saved = defaults.string(forKey: "deviceId"), !saved.isEmpty {
+            deviceId = saved
+        } else {
+            let newId = UUID().uuidString
+            defaults.set(newId, forKey: "deviceId")
+            deviceId = newId
+        }
+        // Получаем userId из Supabase Auth
+        do {
+            let authUserId = try await SupabaseClient.shared.client.auth.session.user.id.uuidString
+            userId = authUserId
+            // Сохраняем в UserDefaults и PairSession сразу
+            defaults.set(authUserId, forKey: "pair_user_id")
+            pairSession.userId = authUserId
+            print("📱 initializeDeviceAndUser: userId=\(userId), deviceId=\(deviceId)")
+        } catch {
+            print("❌ initializeDeviceAndUser: ошибка получения userId — \(error)")
+        }
     }
     
     private func createPair() {
